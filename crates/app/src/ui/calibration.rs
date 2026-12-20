@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//! Vue Calibration : NTP (sans appareil), montre à quartz, calibrations
+//! enregistrées.
+
+use super::mesure::{barres_signal, fr, ORANGE, ROUGE, VERT};
+use super::{textes, unix_maintenant, App};
+use crate::moteur::{Commande, Mode};
+use crate::ntp::{resume, ParametresNtp};
+use eframe::egui::{self, RichText};
+use tg_calib::quartz::QuartzState;
+use tg_calib::CalibMethod;
+
+fn methode(m: CalibMethod) -> &'static str {
+    match m {
+        CalibMethod::Ntp => "NTP",
+        CalibMethod::SystemClock => "horloge système",
+        CalibMethod::Quartz => "montre à quartz",
+        CalibMethod::Manual => "manuelle",
+    }
+}
+
+impl App {
+    /// Enregistre le résultat NTP dès qu'il arrive (une seule fois).
+    pub(super) fn suivre_ntp(&mut self) {
+        let Some(r) = self.etat.ntp.as_ref().and_then(|n| n.resultat.clone()) else {
+            return;
+        };
+        if self.ntp_enregistre == Some(r.date_unix) {
+            return;
+        }
+        self.ntp_enregistre = Some(r.date_unix);
+        self.store.set(r);
+        self.enregistrer_store();
+        self.reglages_envoyes = None;
+        self.message = Some((textes::NTP_REUSSIE.into(), false));
+    }
+
+    fn section_ntp(&mut self, ui: &mut egui::Ui) {
+        ui.heading(textes::NTP_TITRE);
+        ui.label(textes::NTP_EXPLICATION);
+        ui.colored_label(ORANGE, textes::NTP_TEMPERATURE);
+        let micro = self.etat.en_marche && !self.source_fichier;
+        let en_cours = self.etat.ntp.as_ref().is_some_and(|n| !n.termine);
+        ui.horizontal(|ui| {
+            if en_cours {
+                if ui.button(textes::NTP_ARRETER).clicked() {
+                    self.moteur.envoyer(Commande::ArreterNtp);
+                }
+            } else if ui
+                .add_enabled(micro, egui::Button::new(textes::NTP_LANCER))
+                .clicked()
+            {
+                self.moteur.envoyer(Commande::DemarrerNtp(ParametresNtp {
+                    serveurs: self.params.serveurs_ntp.clone(),
+                    cible_s_j: self.params.cible_ntp_s_j,
+                    intervalle_s: self.params.intervalle_salves_s,
+                    duree_max_s: self.params.duree_max_ntp_s,
+                }));
+            }
+            if !micro {
+                ui.label(textes::NTP_MICRO_REQUIS);
+            }
+        });
+        let Some(n) = self.etat.ntp.clone() else {
+            return;
+        };
+        ui.label(format!(
+            "{} {} — {} min écoulées{}",
+            textes::NTP_SOURCE,
+            n.source,
+            fr(n.duree_s / 60.0, 0),
+            if n.salve_en_cours {
+                " — interrogation en cours…"
+            } else {
+                ""
+            }
+        ));
+        match &n.estimation {
+            Some(e) => {
+                ui.add(egui::ProgressBar::new(e.progress as f32).show_percentage());
+                ui.label(RichText::new(resume(e)).strong());
+                ui.label(format!(
+                    "Cible : ± {} s/j ; {} salves NTP retenues.",
+                    fr(self.params.cible_ntp_s_j, 2),
+                    e.ntp_points
+                ));
+            }
+            None if !n.termine => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Première estimation après 3 salves (environ 10 minutes).");
+                });
+            }
+            None => {}
+        }
+        if let Some(a) = &n.avertissement {
+            ui.colored_label(ORANGE, a);
+        }
+        if let Some(e) = &n.erreur {
+            ui.colored_label(
+                ORANGE,
+                format!("Dernière erreur réseau : {e} (nouvel essai dans 30 s)"),
+            );
+        }
+        if let Some(e) = &n.echec {
+            ui.colored_label(ROUGE, format!("Calibration interrompue : {e}"));
+        }
+        if n.resultat.is_some() {
+            ui.colored_label(VERT, textes::NTP_REUSSIE);
+        }
+    }
+
+    fn section_quartz(&mut self, ui: &mut egui::Ui) {
+        ui.heading(textes::QUARTZ_TITRE);
+        ui.label(textes::QUARTZ_EXPLICATION);
+        if self.mode == Mode::Mesure {
+            if ui.button(textes::QUARTZ_LANCER).clicked() {
+                self.mode = Mode::Quartz;
+            }
+            return;
+        }
+        if ui.button(textes::QUARTZ_ARRETER).clicked() {
+            self.mode = Mode::Mesure;
+        }
+        let Some(q) = self.etat.quartz else {
+            ui.spinner();
+            return;
+        };
+        ui.horizontal(|ui| {
+            barres_signal(ui, q.signal);
+            ui.add(egui::ProgressBar::new(q.percent as f32 / 100.0).show_percentage());
+        });
+        match q.state {
+            QuartzState::Acquiring => {}
+            QuartzState::Failed => {
+                ui.colored_label(ROUGE, textes::QUARTZ_ECHEC);
+            }
+            QuartzState::Done => {
+                if let Some(ppm) = q.result_ppm() {
+                    ui.label(
+                        RichText::new(format!("Erreur de la carte son : {} ppm", fr(ppm, 2)))
+                            .strong(),
+                    );
+                }
+                let nom = self.etat.source.clone().unwrap_or_default();
+                if ui
+                    .add_enabled(
+                        !self.source_fichier,
+                        egui::Button::new(textes::QUARTZ_ENREGISTRER),
+                    )
+                    .clicked()
+                {
+                    if let Some(r) = tg_calib::quartz::record_from_quartz(
+                        &q,
+                        &nom,
+                        self.etat.frequence,
+                        unix_maintenant(),
+                    ) {
+                        self.store.set(r);
+                        self.enregistrer_store();
+                        self.reglages_envoyes = None;
+                        self.message = Some(("Calibration enregistrée.".into(), false));
+                        self.mode = Mode::Mesure;
+                    }
+                }
+            }
+        }
+    }
+
+    fn section_enregistrees(&mut self, ui: &mut egui::Ui) {
+        ui.heading(textes::CALIBRATIONS_ENREGISTREES);
+        let maintenant = unix_maintenant();
+        egui::Grid::new("calibrations")
+            .striped(true)
+            .show(ui, |ui| {
+                for t in [
+                    "Micro",
+                    "Fréquence",
+                    "Correction",
+                    "Incertitude (95 %)",
+                    "Méthode",
+                    "Âge",
+                ] {
+                    ui.label(RichText::new(t).strong());
+                }
+                ui.end_row();
+                for r in self.store.records() {
+                    ui.label(&r.device);
+                    ui.label(format!("{} Hz", r.sample_rate));
+                    ui.label(format!(
+                        "{} ppm ({} s/j)",
+                        fr(r.ppm, 2),
+                        fr(r.ppm * 0.0864, 3)
+                    ));
+                    ui.label(format!("± {} ppm", fr(r.uncertainty_ppm, 2)));
+                    ui.label(methode(r.method));
+                    ui.label(format!(
+                        "{} j",
+                        fr((maintenant - r.date_unix) as f64 / 86400.0, 0)
+                    ));
+                    ui.end_row();
+                }
+            });
+        if self.store.records().is_empty() {
+            ui.label("Aucune calibration enregistrée.");
+        }
+    }
+
+    pub(super) fn vue_calibration(&mut self, ui: &mut egui::Ui) {
+        self.section_ntp(ui);
+        ui.separator();
+        self.section_quartz(ui);
+        ui.separator();
+        self.section_enregistrees(ui);
+    }
+}

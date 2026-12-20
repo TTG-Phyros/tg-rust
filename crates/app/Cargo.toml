@@ -1,10 +1,23 @@
 [package]
 name = "tg-app"
+description = "Timegrapher pour débutants : interface graphique (portage Rust de tg)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "tg-rust"
+path = "src/main.rs"
+
 [dependencies]
 tg-core.workspace = true
+tg-audio.workspace = true
+tg-calib.workspace = true
+eframe.workspace = true
+egui_plot.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+toml.workspace = true
+dirs.workspace = true

@@ -1,0 +1,400 @@
+# Base de calibres intégrée au timegrapher.
+#
+# Valeurs relevées le 2026-12-20 dans les documents cités au champ `source`.
+#
+# Champs de chaque entrée [[calibre]] :
+#   nom              désignation du calibre telle que l'écrit le fabricant ;
+#   alias            autres écritures de la MÊME base mécanique (variantes de
+#                    nom, référence avec la marque) ; une base différente a sa
+#                    propre entrée ;
+#   fabricant        fabricant du mouvement ;
+#   bph              cadence, en alternances par heure ;
+#   angle_levee      angle de levée du balancier, en degrés ;
+#   tolerance_marche tolérance de marche, recopiée de la source (texte) ;
+#   marche_min/max   bornes numériques de cette tolérance, en s/j. Quand la
+#                    source écrit « nominal ± écart » (ex. « 7 ±7 s/d »), les
+#                    bornes en sont déduites (0 et +14) et `remarque` le dit ;
+#   source           documents consultés, et pour chaque champ d'où il vient ;
+#   statut           « sourcé » : toutes les valeurs numériques présentes
+#                    viennent d'une source citée ; « à vérifier » sinon, la
+#                    `remarque` précisant ce qui manque ou ce qui est douteux.
+#
+# Les entrées « à vérifier » ne doivent pas être prises pour argent comptant.
+# Aucune valeur n'a été inventée : une valeur introuvable est omise.
+#
+# Les tolérances des fabricants ne se comparent pas toujours entre elles :
+# Seiko (SII) donne une marche statique mesurée 10 à 60 min après remontage
+# complet ; Seiko (SWC) une marche « portée au poignet » ; ETA et Sellita une
+# marche moyenne par qualité d'exécution (Standard, Elaboré, Top...).
+
+# --------------------------------------------------------------------------
+# Seiko Instruments (SII / Time Module) : famille NH3
+# Source commune : fiche SII « Cal.NH3 Series » (Specifications, Version-03,
+# révisée le 24 août 2012), colonnes NH34A à NH39A : 21 600 alt/h, marche
+# statique -20 ~ +40 s/j, angle de levée 53°, mesure Witschi WATCH EXPERT.
+# --------------------------------------------------------------------------
+
+[[calibre]]
+nom = "NH35A"
+alias = ["NH35", "Seiko NH35A", "SII NH35A", "TMI NH35A"]
+fabricant = "Seiko Instruments (SII)"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "-20 ~ +40 secondes par jour (marche statique, mesurée 10 à 60 min après remontage complet, calendrier hors fonction, 3 positions)"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, angle_levee, tolerance : fiche SII « Cal.NH3 Series » Version-03 (2012), copie Cousins UK : https://www.cousinsuk.com/pdf/skus/9271_nh34m.pdf",
+  "recoupement (même tableau) : https://cousinsuk.com/pdf/categories/6810_seiko%20nh3%20series%20part%20sheet.pdf",
+]
+statut = "sourcé"
+remarque = "Équivalent commercial du Seiko 4R35, mais fiches et tolérances différentes : voir l'entrée 4R35B."
+
+[[calibre]]
+nom = "NH36A"
+alias = ["NH36", "Seiko NH36A", "SII NH36A", "TMI NH36A"]
+fabricant = "Seiko Instruments (SII)"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "-20 ~ +40 secondes par jour (marche statique, mesurée 10 à 60 min après remontage complet, calendrier hors fonction, 3 positions)"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, angle_levee, tolerance : fiche SII « Cal.NH3 Series » Version-03 (2012) : https://www.cousinsuk.com/pdf/skus/9271_nh34m.pdf",
+  "bph, tolerance (« -20 ~ +40 seconds per day (23 ± 2 °C) ») : fiche SII « Movement specification Cal.NH36A » révisée le 9 janvier 2014 : https://www.cousinsuk.com/PDF/categories/6809_Seiko%20NH36%20Technical%20Sheet.pdf",
+]
+statut = "sourcé"
+
+[[calibre]]
+nom = "NH38A"
+alias = ["NH38", "Seiko NH38A", "SII NH38A", "TMI NH38A"]
+fabricant = "Seiko Instruments (SII)"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "-20 ~ +40 secondes par jour (marche statique, mesurée 10 à 60 min après remontage complet, 3 positions)"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, angle_levee, tolerance : fiche SII « Cal.NH3 Series » Version-03 (2012), colonne NH38A : https://www.cousinsuk.com/pdf/skus/9271_nh34m.pdf",
+]
+statut = "sourcé"
+
+[[calibre]]
+nom = "NH34A"
+alias = ["NH34", "Seiko NH34A", "SII NH34A", "TMI NH34A"]
+fabricant = "Seiko Instruments (SII)"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "-20 ~ +40 secondes par jour (marche statique, mesurée 10 à 60 min après remontage complet, calendrier hors fonction, 3 positions)"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, angle_levee, tolerance : fiche SII « Cal.NH3 Series » Version-03 (2012), colonne NH34A : https://www.cousinsuk.com/pdf/skus/9271_nh34m.pdf",
+]
+statut = "sourcé"
+remarque = "Calibre GMT (aiguille 24 h) de la famille NH3."
+
+# --------------------------------------------------------------------------
+# Seiko Watch Corporation : calibres maison (guides techniques Seiko)
+# --------------------------------------------------------------------------
+
+[[calibre]]
+nom = "7S26"
+alias = ["7S26A", "7S26B", "7S26C", "Seiko 7S26"]
+fabricant = "Seiko"
+bph = 21600
+angle_levee = 53.0
+source = [
+  "bph, angle_levee : Seiko « Parts list / Technical guide Cal. 7S26C/7S36C » : https://juwelier.seiko.nl/Download/techguides/02037S26C.pdf",
+  "bph : notice Seiko Cal. 7S26/7S35/7S36 (spécifications) : https://www.ecb.torontomu.ca/~elf/snk809/seiko-7s26-manual.pdf",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche absente des documents Seiko consultés (guides 7S26A/B/C, notice 7S26) ; des sites secondaires citent -20/+40 s/j, non retenu faute de source fabricant. Angle de levée lu sur le guide 7S26C (celui du 7S26B n'est pas lisible en texte). Time Module le vendrait sous la référence NH26 (source secondaire : https://clockmaker.com.au/diy-seiko-7s26-chapter-4), non vérifié."
+
+[[calibre]]
+nom = "4R35B"
+alias = ["4R35", "Seiko 4R35"]
+fabricant = "Seiko"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "+45 à -35 secondes par jour (porté au poignet, 5 à 35 °C) ; contrôle en atelier : cadran haut T0 ± 20 s/j, 6 h et 9 h en haut ± 30 s/j"
+marche_min = -35.0
+marche_max = 45.0
+source = [
+  "bph, angle_levee, tolerance : Seiko « Parts list / Technical guide Cal. 4R35B/4R36A » : https://juwelier.seiko.nl/Download/techguides/02034R35B.pdf",
+  "bph, tolerance : notice Seiko 4R35/4R36/... (Specifications) : https://seikowatches.com/instructions/html/SEIKO_4R35_4R36_4R37_4R38_4R39_4R71_4R72_EN/BONDSYkqbeszsf",
+]
+statut = "sourcé"
+remarque = "Le guide 4R37A (« basé sur le 4R35B ») donne aussi 53° : https://www.cousinsuk.com/pdf/skus/9024_4r37a.pdf. La première série 4R35A a un guide différent (52°) : voir l'entrée 4R35A."
+
+[[calibre]]
+nom = "4R35A"
+alias = []
+fabricant = "Seiko"
+bph = 21600
+angle_levee = 52.0
+tolerance_marche = "+45 à -35 secondes par jour (porté au poignet, 5 à 35 °C) ; contrôle en atelier : cadran haut T0 ± 20 s/j, 6 h et 9 h en haut ± 30 s/j"
+marche_min = -35.0
+marche_max = 45.0
+source = [
+  "angle_levee, tolerance : Seiko « Technical guide Automatic Cal. 4R35A » : https://juwelier.seiko.nl/Download/techguides/02034R35A.pdf",
+  "bph : même document (21 600, 6 alternances/s)",
+]
+statut = "sourcé"
+remarque = "Le guide 4R35A indique 52°, le guide 4R35B 53° : valeur propre à la série A."
+
+[[calibre]]
+nom = "6R15"
+alias = ["6R15C", "6R15D", "Seiko 6R15"]
+fabricant = "Seiko"
+bph = 21600
+angle_levee = 53.0
+tolerance_marche = "+25 / -15 secondes par jour (porté au poignet, 5 à 35 °C)"
+marche_min = -15.0
+marche_max = 25.0
+source = [
+  "bph, angle_levee, tolerance : Seiko « Parts list / Technical guide Cal.6R15C/6R15D », copie Cousins UK : https://www.cousinsuk.com/pdf/categories/8955_pao024_14267_191030121314_1_6r15cd.pdf",
+]
+statut = "sourcé"
+remarque = "Guide des séries C/D (remplaçantes des 6R15A/B). Pour 6R15A/B, 53° n'a été vu que dans un extrait de recherche, d'où l'absence d'alias A/B."
+
+# --------------------------------------------------------------------------
+# ETA (Swatch Group) : communications techniques (CT) du portail ETA et
+# « informations horlogères » (IH) pour les qualités d'exécution
+# --------------------------------------------------------------------------
+
+[[calibre]]
+nom = "ETA 2824-2"
+alias = ["2824-2", "2824"]
+fabricant = "ETA"
+bph = 28800
+angle_levee = 50.0
+tolerance_marche = "Marche moyenne : Standard 12 ±12 s/d (2 positions CH, 6H) ; Elaboré 7 ±7 s/d (3 positions) ; Top 4 ±4 s/d (5 positions) ; Chronomètre : critères COSC"
+marche_min = 0.0
+marche_max = 24.0
+source = [
+  "bph, angle_levee (« Angle de levée typique 50° ») : ETA CT 2824-2 FDE 481688 25 du 06.10.2022 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1883/",
+  "tolerance, angle_levee (50°) : ETA IH 2824-2 FDE 478720 11 du 27.07.2010, copie watch-spare.com : https://www.watch-spare.com/amfile/file/download/file/1/product/10107/",
+]
+statut = "sourcé"
+remarque = "Bornes 0 / +24 s/j déduites de « 12 ±12 s/d » (exécution Standard, la plus large) ; Elaboré 0/+14, Top 0/+8. Le document IH date de 2010."
+
+[[calibre]]
+nom = "ETA 2836-2"
+alias = ["2836-2", "2836"]
+fabricant = "ETA"
+bph = 28800
+angle_levee = 50.0
+tolerance_marche = "Marche moyenne : Standard 12 ±12 s/d ; Elaboré 7 ±7 s/d ; Top 4 ±4 s/d ; Chronomètre : critères COSC"
+marche_min = 0.0
+marche_max = 24.0
+source = [
+  "bph, angle_levee : ETA CT 2836-2 FDE 481924 17 du 11.01.2018 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1879/",
+  "tolerance, angle_levee (50°) : ETA IH 2836-2 FDE 478916 11 du 17.03.2011, copie watch-spare.com : https://www.watch-spare.com/amfile/file/download/file/82/product/12191",
+]
+statut = "sourcé"
+remarque = "Bornes 0 / +24 s/j déduites de « 12 ±12 s/d » (exécution Standard) ; Elaboré 0/+14, Top 0/+8."
+
+[[calibre]]
+nom = "ETA 2892-A2"
+alias = ["2892-A2", "2892A2", "ETA 2892A2", "2892"]
+fabricant = "ETA"
+bph = 28800
+angle_levee = 51.0
+source = [
+  "bph, angle_levee : ETA CT 2892A2 FDE 300054 15 du 13.02.2019 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1621/",
+  "angle_levee (même valeur) : ETA CT 2892A2 ESI 398773 15 du 13.02.2019 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1649/",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée (pas d'IH 2892A2 accessible). Une ancienne CT de 1999 (https://www.flume.de/media/1c/e9/b4/1637202039/pimFile_0000002948.pdf) donnait 53° ; la révision 2019 donne 51°, retenue."
+
+[[calibre]]
+nom = "ETA 6497-1"
+alias = ["6497-1"]
+fabricant = "ETA"
+bph = 18000
+angle_levee = 44.0
+source = [
+  "bph (« 2.5 Hz (18'000 alt/h) »), angle_levee (« typique 44° ») : ETA CT 6497-1 FDE 482160 13 du 15.04.2025 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1631/",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée. Attention : 6497-1 bat à 18 000 alt/h, 6497-2 à 21 600 alt/h."
+
+[[calibre]]
+nom = "ETA 6497-2"
+alias = ["6497-2"]
+fabricant = "ETA"
+bph = 21600
+angle_levee = 44.0
+source = [
+  "bph (« 3 Hz (21'600 A/h) »), angle_levee (« typique 44° ») : ETA CT 6497-2 FDE 482448 14 du 28.04.2025 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1532/",
+  "recoupement : ETA CT 6497-2 FDE 482448 13 du 31.05.2017 : https://patrimoine.bourgognefranchecomte.fr/documents/ETA_6497-2.pdf",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée."
+
+[[calibre]]
+nom = "ETA 6498-1"
+alias = ["6498-1", "Unitas 6498-1", "Unitas 6498"]
+fabricant = "ETA (Unitas)"
+bph = 18000
+angle_levee = 44.0
+source = [
+  "bph (« 2,5 Hz (18'000 Alt/h) »), angle_levee (« typique 44° ») : ETA CT 6498-1 FDE 482382 12 du 06.05.2025 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1914/",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée. L'alias « Unitas 6498 » désigne ici la version 18 000 alt/h ; la 6498-2 bat à 21 600."
+
+[[calibre]]
+nom = "ETA 6498-2"
+alias = ["6498-2", "Unitas 6498-2"]
+fabricant = "ETA (Unitas)"
+bph = 21600
+angle_levee = 44.0
+source = [
+  "bph (« 3 Hz (21'600 A/h) »), angle_levee (« typique 44° ») : ETA CT 6498-2 FDE 482480 09 du 06.05.2025 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1916/",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée."
+
+[[calibre]]
+nom = "ETA 7750"
+alias = ["7750", "Valjoux 7750"]
+fabricant = "ETA (Valjoux)"
+bph = 28800
+angle_levee = 49.0
+source = [
+  "bph (« 4 Hz (28'800 alt/h) »), angle_levee (« typique 49° ») : ETA CT 7750 FDE 465595 19 du 24.11.2026 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/2081/",
+  "recoupement (49°) : ETA CT 7750 FDE 465595 17 du 24.08.2022, copie Cousins UK : https://www.cousinsuk.com/pdf/products/9880_eta7750_2022.pdf",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée."
+
+[[calibre]]
+nom = "ETA 2671"
+alias = ["2671"]
+fabricant = "ETA"
+bph = 28800
+angle_levee = 49.0
+source = [
+  "bph, angle_levee : ETA CT 2671 FDE 485604 16 du 19.11.2018 : https://portal.eta.ch/en/technicaldocuments/index/pdf/id/1893/",
+]
+statut = "à vérifier"
+remarque = "Tolérance de marche non trouvée."
+
+# --------------------------------------------------------------------------
+# Sellita : documentations techniques (DocTec) trilingues
+# Qualités : Elaboré (3 positions) et Top (5 positions) ; Chronomètre : COSC.
+# --------------------------------------------------------------------------
+
+[[calibre]]
+nom = "SW200-1"
+alias = ["SW200", "SW 200-1", "Sellita SW200-1"]
+fabricant = "Sellita"
+bph = 28800
+angle_levee = 50.0
+tolerance_marche = "Marche moyenne : Elaboré 7 ±7 s/d (3 positions CH, 6H, 9H) ; Top 4 ±4 s/d (5 positions) ; Chronomètre : critères COSC"
+marche_min = 0.0
+marche_max = 14.0
+source = [
+  "bph, angle_levee, tolerance : Sellita DocTec SW 200-1, révision 07 du 02.09.2024 : https://www.sellita.ch/scripts/calibres/images/DocTec_SW200-1_7.pdf",
+]
+statut = "sourcé"
+remarque = "Bornes 0 / +14 s/j déduites de « 7 ±7 s/d » (Elaboré) ; Top 0/+8. Alias SW200 : version antérieure de la même base (note Sellita IS05 « évolution SW200 vers SW200-1 »), angle non vérifié sur sa propre fiche."
+
+[[calibre]]
+nom = "SW220-1"
+alias = ["SW220", "SW 220-1", "Sellita SW220-1"]
+fabricant = "Sellita"
+bph = 28800
+angle_levee = 50.0
+tolerance_marche = "Marche moyenne : Elaboré 7 ±7 s/d ; Top 4 ±4 s/d ; Chronomètre : critères COSC"
+marche_min = 0.0
+marche_max = 14.0
+source = [
+  "bph, angle_levee, tolerance : Sellita DocTec SW 220-1, révision 06 du 22.08.2025 : https://www.sellita.ch/scripts/calibres/images/DocTec_SW220-1.pdf",
+]
+statut = "sourcé"
+remarque = "Bornes 0 / +14 s/j déduites de « 7 ±7 s/d » (Elaboré) ; Top 0/+8."
+
+[[calibre]]
+nom = "SW500"
+alias = ["SW 500", "Sellita SW500"]
+fabricant = "Sellita"
+bph = 28800
+angle_levee = 50.0
+tolerance_marche = "Marche moyenne : Spécial (Elaboré) 5 ±5 s/d (3 positions) ; Prémium (Top) 4 ±4 s/d (5 positions) ; Chronomètre : critères COSC"
+marche_min = 0.0
+marche_max = 10.0
+source = [
+  "bph, angle_levee, tolerance : Sellita DocTec SW 500, révision 06 du 21.01.2016, copie beco-technic : https://www.beco-technic.com/media/f2/88/fd/1619813359/SW500_1_fr_de_en.pdf",
+  "recoupement (« Théorique 50° ») : DocTec SW500 révision 05 du 09.05.2014, copie Cousins UK : https://cousinsuk.com/pdf/categories/3650_sellita%20sw500_smaller.pdf",
+]
+statut = "sourcé"
+remarque = "Bornes 0 / +10 s/j déduites de « 5 ±5 s/d » (Spécial) ; Prémium 0/+8. La DocTec courante sur sellita.ch (révision 10, 2023) n'a pas pu être téléchargée : vérifier qu'elle n'a pas changé ces valeurs."
+
+# --------------------------------------------------------------------------
+# Miyota (Citizen) : fiches « Spec. » de miyotamovement.com
+# --------------------------------------------------------------------------
+
+[[calibre]]
+nom = "8215"
+alias = ["Miyota 8215"]
+fabricant = "Miyota (Citizen)"
+bph = 21600
+angle_levee = 49.0
+tolerance_marche = "-20 ～ +40 sec/day ; écart de positions inférieur à 50 s"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, tolerance : https://miyotamovement.com/product/8215/",
+  "bph, angle_levee (« Lift Angle 49 degree »), tolerance : fiche Spec. 8215/8205 : https://miyotamovement.com/uploads/product/product_8jT5DEdzRXAsaSN2Bu.pdf",
+]
+statut = "sourcé"
+remarque = "Des sites tiers citent souvent 52° : la fiche Miyota donne 49°."
+
+[[calibre]]
+nom = "8205"
+alias = ["Miyota 8205"]
+fabricant = "Miyota (Citizen)"
+bph = 21600
+angle_levee = 49.0
+tolerance_marche = "-20 ～ +40 sec/day ; écart de positions inférieur à 50 s"
+marche_min = -20.0
+marche_max = 40.0
+source = [
+  "bph, tolerance : https://miyotamovement.com/product/8205/",
+  "bph, angle_levee, tolerance : fiche Spec. commune 8215/8205 : https://miyotamovement.com/uploads/product/product_8jT5DEdzRXAsaSN2Bu.pdf",
+]
+statut = "sourcé"
+remarque = "Version jour-date du 8215."
+
+[[calibre]]
+nom = "9015"
+alias = ["Miyota 9015"]
+fabricant = "Miyota (Citizen)"
+bph = 28800
+angle_levee = 51.0
+tolerance_marche = "-10 ～ +30 sec/day ; écart de positions inférieur à 30 s"
+marche_min = -10.0
+marche_max = 30.0
+source = [
+  "bph, tolerance : https://miyotamovement.com/product/9015/",
+  "bph, angle_levee (« Lift Angle 51 degree »), tolerance : fiche Spec. 9015 : https://miyotamovement.com/uploads/product/product_7ev6UD3QZ0FwfgH1kJ.pdf",
+]
+statut = "sourcé"
+
+[[calibre]]
+nom = "9039"
+alias = ["Miyota 9039"]
+fabricant = "Miyota (Citizen)"
+bph = 28800
+angle_levee = 51.0
+tolerance_marche = "-10 ～ +30 sec/day ; écart de positions inférieur à 30 s"
+marche_min = -10.0
+marche_max = 30.0
+source = [
+  "bph, tolerance : https://miyotamovement.com/product/9039/",
+  "bph, angle_levee (« Lift Angle 51 degree ») : fiche Spec. 9039 : https://miyotamovement.com/uploads/product/product_2H8AEsfxUtpdGwhk9Y.pdf",
+]
+statut = "sourcé"

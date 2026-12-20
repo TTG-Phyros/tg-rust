@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Seuils du diagnostic en clair (module `logique::diagnostic`).
+#
+# Ce fichier est intégré au programme. Un fichier utilisateur de même forme
+# peut en surcharger tout ou partie : seules les clés présentes sont
+# remplacées, les autres gardent les valeurs ci-dessous.
+#
+# Sources, par ordre de solidité :
+# - NORME : ISO 3159 et règlement du COSC (chronomètres mécaniques) : marche
+#   diurne moyenne comprise entre -4 et +6 s/j. C'est une exigence de
+#   chronomètre certifié, bien plus stricte que ce qu'on attend d'une montre
+#   ordinaire ; elle n'est pas utilisée comme seuil par défaut.
+# - FABRICANT : les fiches techniques des calibres donnent une tolérance de
+#   marche propre à chaque calibre (voir assets/calibres.toml). Quand elle est
+#   connue, elle REMPLACE les seuils génériques de marche ci-dessous.
+# - VALEUR D'USAGE : seuils courants dans la pratique des horlogers et des
+#   timegraphers du commerce, non normatifs. Ils servent de repère pour un
+#   débutant, pas de critère d'acceptation.
+
+[marche]
+# Marche, en s/j (valeur absolue). Valeur d'usage.
+# |marche| <= vert          -> vert
+# vert < |marche| <= orange -> orange
+# au-delà                   -> rouge
+vert = 10.0
+orange = 30.0
+# Avec la tolérance d'un calibre [min, max] : vert dans la tolérance, orange
+# jusqu'à cette marge (s/j) au-delà des bornes, rouge ensuite.
+# Choix du projet (égal à orange - vert).
+marge_orange_calibre = 20.0
+
+[beat_error]
+# Beat error (défaut de repère), en ms. Valeur d'usage.
+# beat error <= vert          -> vert
+# vert < beat error <= orange -> orange
+# au-delà                     -> rouge
+vert = 0.6
+orange = 1.2
+
+[amplitude]
+# Amplitude, en degrés, pour une montre à plat (horizontale) et remontée.
+# Valeur d'usage : une montre en bon état tourne couramment entre 250° et
+# 310° à plat, remontée ; sous 200° elle a en général besoin d'une révision ;
+# au-dessus d'environ 330° la cheville du balancier risque de heurter la
+# fourchette (rebattement).
+# amplitude > max             -> rouge (rebattement possible)
+# amplitude >= vert_min       -> vert
+# amplitude >= orange_min     -> orange
+# en dessous                  -> rouge
+vert_min = 250.0
+orange_min = 200.0
+max = 330.0
+# Baisse des seuils vert_min et orange_min (pas de max), en degrés.
+# Valeur d'usage : l'amplitude chute typiquement de 20° à 40° en position
+# verticale (frottements des pivots plus élevés).
+baisse_verticale = 30.0
+# Choix du projet : un ressort partiellement remonté donne moins d'énergie.
+baisse_remontage_partiel = 20.0
+
+[stabilite]
+# Aucun verdict n'est rendu tant que la mesure n'est pas stable.
+# Choix du projet : le niveau de signal doit valoir 4 (maximum) depuis au
+# moins `duree_min_s` secondes, et l'écart-type de la marche sur cette
+# fenêtre doit rester sous `ecart_type_max_marche` (s/j).
+duree_min_s = 10.0
+ecart_type_max_marche = 1.0
