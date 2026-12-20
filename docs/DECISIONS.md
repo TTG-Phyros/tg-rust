@@ -46,8 +46,7 @@ Comme tg : en stéréo, l'échantillon mono est la somme des deux premiers canau
 
 tg rejette toute période (2 battements) ≥ sr/2 échantillons, soit ≥ 0,5 s.
 12 000 bph n'est donc jamais mesurable, et 14 400 bph seulement si la montre
-avance. Le portage reproduit ce comportement (parité, et les tampons sont
-dimensionnés en conséquence) et le documente dans les limites connues.
+avance. Le portage reproduisait d'abord ce comportement ; il est remplacé par D-13.
 
 ## D-08 : bug de facteur 10 à l'initialisation de `cal`
 
@@ -80,8 +79,8 @@ fractionnaire de la période (constaté sur le générateur : 292° pour 300°
 injectés à 28 800 bph et −25 s/j). Le portage replie sur la période exacte
 (`round(k + j·period)`), comme `compute_phase()` le fait déjà. La marche
 n'est pas affectée ; l'amplitude et le beat error sont plus justes
-(écart ≤ 2,5° sur la grille de parité). C'est la seule différence de calcul
-volontaire avec tg.
+(écart ≤ 2,5° sur la grille de parité). Avec D-13, c'est l'une des deux différences de calcul
+volontaires avec tg.
 
 ## D-12 : générateur synthétique
 
@@ -91,3 +90,48 @@ le choc principal, après la durée d'impulsion `P·asin(LA/(2A))/π`. C'est la
 relation exacte qu'inverse tg ; le générateur vérifie donc la chaîne de
 mesure, pas la physique d'un échappement réel. Le bruit est blanc et
 gaussien, à graine fixée.
+
+## D-13 : 12 000 et 14 400 bph mesurables
+
+La vérification indépendante a montré qu'avec la limite de tg (D-07), une
+montre à 14 400 bph qui retarde n'était jamais mesurée, alors que
+l'interface propose ces cadences. La limite passe de 0,5 à 0,65 fois la
+fréquence d'échantillonnage (`MAX_PERIOD_FRACTION`). Balayage sur
+générateur (44,1, 48 et 96 kHz ; −120, −45, 0, +45, +120 s/j) : 12 000 et
+14 400 bph sont mesurés dans tous les cas, avec un écart ≤ 0,07 s/j. Les
+fenêtres d'analyse (2 s au minimum) contiennent encore plus de trois
+périodes. Limite restante : 12 000 bph en mode économe à +120 s/j n'est
+pas mesuré.
+
+## D-14 : garde-fous supplémentaires de la calibration NTP
+
+Trois défauts relevés par la simulation indépendante sont corrigés :
+
+- une perte d'échantillons de moins de 50 ms échappe au détecteur de
+  `tg-audio` et faussait la calibration (−19 ppm pour 40 ms perdues). La
+  session suit maintenant le retard minimal des callbacks par fenêtres de
+  10 s ; une perte décale durablement ce minimum, alors qu'un callback en
+  retard ne le touche pas. Une deuxième différence au-delà de 10 ms rend
+  la session invalide. Aucune fausse alerte sur 160 sessions simulées ;
+  pertes de 40 et 250 ms détectées ;
+- le plancher de détection des sauts de l'horloge de référence passe de
+  50 à 20 ms (4 sauts de 40 ms détectés sur 6 ; les 2 autres faussent le
+  résultat d'environ 0,5 s/j, limite connue) ;
+- sans aucune réponse de serveur, la session restait « en cours »
+  indéfiniment : l'application l'arrête à la durée maximale.
+
+L'incertitude annoncée est prudente (environ 1,5 fois l'erreur réelle,
+couverture de 100 % au lieu de 95 %) : on la garde ainsi plutôt que de la
+resserrer sans données réelles.
+
+## D-15 : options de la CLI validées
+
+`--bph`, `--la` et `--cal-ppm` hors plage sont refusés avec un message,
+au lieu de produire des mesures absurdes (`--cal-ppm 1e9`).
+
+## D-16 : capture d'écran et options de démarrage de l'application
+
+`tg-rust FICHIER.wav` relit un fichier au démarrage (et un WAV glissé sur
+la fenêtre est relu) ; `--vue NOM` ouvre une vue donnée. Cela sert aux
+débutants (« Ouvrir avec ») et aux captures de `docs/DEMO.md`, faites par
+l'API Windows `PrintWindow` sans dépendance supplémentaire.
