@@ -115,12 +115,21 @@ mod tests {
         assert!(inversee.is_empty());
     }
 
+    /// Seul test qui interroge le vrai pilote audio. cpal 0.15 garde un
+    /// énumérateur WASAPI global, créé dans le premier thread qui l'utilise ;
+    /// libtest donne un thread à chaque test et le termine ensuite, ce qui
+    /// libère COM et rend l'énumérateur invalide pour le test suivant
+    /// (violation d'accès constatée en CI Windows). Tout est donc fait ici.
     #[test]
-    fn liste_sans_echouer() {
-        let _v = crate::verrou_pilote();
+    fn pilote_reel_sans_echouer() {
         // préparation / action : peut ne rien trouver (machine sans carte son)
         let liste = list_input_devices();
         let defaut = default_input_device_name();
+        let absent = find_input_device(Some("périphérique qui n'existe pas ×42"));
+        let capture = crate::capture::Capture::start(&crate::capture::CaptureConfig {
+            device: Some("périphérique qui n'existe pas ×42".into()),
+            sample_rate: None,
+        });
         // assertion : cohérence quand l'énumération réussit
         if let Ok(liste) = liste {
             assert!(liste.iter().filter(|d| d.is_default).count() <= 1);
@@ -130,19 +139,14 @@ mod tests {
             if liste.iter().any(|d| d.is_default) {
                 assert!(defaut.is_some());
             }
-            eprintln!("{} entrée(s), défaut {defaut:?}", liste.len());
         }
-    }
-
-    #[test]
-    fn nom_inexistant() {
-        let _v = crate::verrou_pilote();
-        // préparation / action
-        let r = find_input_device(Some("périphérique qui n'existe pas ×42"));
-        // assertion
         assert!(matches!(
-            r,
+            absent,
             Err(AudioError::DeviceNotFound(_)) | Err(AudioError::Backend(_))
+        ));
+        assert!(matches!(
+            capture.err(),
+            Some(AudioError::DeviceNotFound(_)) | Some(AudioError::Backend(_))
         ));
     }
 }

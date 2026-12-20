@@ -516,26 +516,8 @@ mod tests {
     }
 
     #[test]
-    fn peripherique_inexistant() {
-        let _v = crate::verrou_pilote();
-        // préparation
-        let cfg = CaptureConfig {
-            device: Some("périphérique qui n'existe pas ×42".into()),
-            sample_rate: None,
-        };
-        // action
-        let r = Capture::start(&cfg);
-        // assertion
-        assert!(matches!(
-            r.err(),
-            Some(AudioError::DeviceNotFound(_)) | Some(AudioError::Backend(_))
-        ));
-    }
-
-    #[test]
     #[ignore = "nécessite une entrée audio ; lancer avec --ignored"]
     fn capture_une_seconde() {
-        let _v = crate::verrou_pilote();
         // préparation
         let cap = match Capture::start(&CaptureConfig::default()) {
             Ok(c) => c,

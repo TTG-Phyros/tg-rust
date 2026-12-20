@@ -17,12 +17,12 @@ en français et décrivent le comportement attendu.
 | Crate | Unitaires | Intégration | Doctests | Ignorés | Couverture (lignes) |
 |---|---|---|---|---|---|
 | tg-core | 55 | 9 (parité 7, non-régression 2) | 12 | 1 | 98,5 % |
-| tg-audio | 37 | — | 6 | 1 | 80,5 % |
+| tg-audio | 35 | — | 6 | 1 | 80,4 % |
 | tg-calib | 42 | 6 (simulation NTP) | 9 | 1 | 98,1 % |
 | tg-cli | 9 | 3 (de bout en bout) | 2 | — | 99,3 % |
 | tg-app | 88 | — | 12 | — | 65,7 % (voir plus bas) |
 
-En tout : 231 tests unitaires, 18 tests d'intégration et 41 doctests, tous
+En tout : 229 tests unitaires, 18 tests d'intégration et 41 doctests, tous
 passants. La couverture combinée de core, audio et calib est de 94,9 %
 des lignes ; la CI échoue sous 80 %.
 

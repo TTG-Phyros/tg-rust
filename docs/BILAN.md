@@ -73,7 +73,7 @@ Ces écarts sont assumés et doivent être connus.
 - **Deux différences de calcul volontaires avec tg.** D-11 replie la
   forme d'onde sur la période exacte, ce qui rend l'amplitude plus juste.
   D-13 rend mesurables 12 000 et 14 400 bph.
-- **Couverture de tg-audio à 80,5 %.** Le reste est le chemin matériel
+- **Couverture de tg-audio à 80,4 %.** Le reste est le chemin matériel
   de la capture, impossible à exécuter en CI. core, calib et cli dépassent
   98 %.
 - **Interface egui sans tests automatiques.** Toute la logique en a été

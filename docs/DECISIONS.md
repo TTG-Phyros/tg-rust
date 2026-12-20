@@ -147,3 +147,15 @@ n'a abouti. Ensuite, une coupure réseau passagère est seulement signalée
 et la salve est réessayée 30 s plus tard : changer de référence en cours
 de route obligerait à repartir de zéro et ferait perdre la mesure déjà
 accumulée.
+
+## D-18 : un seul test touche le vrai pilote audio
+
+cpal 0.15 garde, sous Windows, un énumérateur WASAPI global créé dans
+l'appartement COM du premier thread qui s'en sert. Quand ce thread se
+termine, COM est libéré et l'énumérateur devient invalide : l'utiliser
+ensuite depuis un autre thread provoque une violation d'accès (constatée
+sur la machine Windows de la CI, sans carte son). libtest donnant un thread
+éphémère à chaque test, un seul test de `tg-audio` interroge le pilote.
+L'application n'est pas exposée : elle n'appelle cpal que depuis le thread
+de l'interface et celui du moteur, qui vivent aussi longtemps qu'elle. Un
+futur appel à cpal depuis un thread de courte durée devra en tenir compte.
