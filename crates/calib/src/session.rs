@@ -226,7 +226,7 @@ impl NtpCalibration {
             if self
                 .audio_t
                 .last()
-                .map_or(true, |&t| s.mono_s >= t + self.decim_s)
+                .is_none_or(|&t| s.mono_s >= t + self.decim_s)
             {
                 self.audio_t.push(s.mono_s);
                 self.audio_f
@@ -313,7 +313,7 @@ impl NtpCalibration {
             && self
                 .ntp
                 .last()
-                .map_or(true, |l| mono_now >= l.mono_s + self.cfg.burst_interval_s)
+                .is_none_or(|l| mono_now >= l.mono_s + self.cfg.burst_interval_s)
     }
 
     /// État courant, même quand il n'y a pas encore d'estimation.

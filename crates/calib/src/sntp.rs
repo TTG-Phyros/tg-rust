@@ -110,7 +110,7 @@ pub fn best_of_burst(src: &mut dyn TimeSource, n: usize) -> Result<NtpSample, Ca
     for _ in 0..n {
         match src.query() {
             Ok(s) if s.delay_s.is_finite() && s.offset_s.is_finite() && s.mono_s.is_finite() => {
-                if best.as_ref().map_or(true, |b| s.delay_s < b.delay_s) {
+                if best.as_ref().is_none_or(|b| s.delay_s < b.delay_s) {
                     best = Some(s);
                 }
             }
