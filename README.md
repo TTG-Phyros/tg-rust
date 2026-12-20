@@ -1,10 +1,35 @@
-# tg-rust : timegrapher logiciel pour débutants
+<p align="center">
+  <img src="crates/app/assets/logo.png" width="96" alt="Logo de tg-rust" />
+</p>
+
+<h1 align="center">tg-rust</h1>
+
+<p align="center">
+  <strong>Le timegrapher logiciel pour débutants : un micro suffit pour savoir comment va votre montre.</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-000000?logo=rust&logoColor=white" alt="Rust 1.88+" />
+  <img src="https://img.shields.io/badge/interface-egui-0A5BC4" alt="Interface egui" />
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-supportés-1E8E3E" alt="Windows et Linux" />
+  <img src="https://img.shields.io/badge/licence-GPL--2.0--only-B25000" alt="Licence GPL-2.0-only" />
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/captures/mesure-sombre.png" />
+    <img src="docs/captures/mesure.png" width="900" alt="Vue Mesure : verdict « Votre montre est en bonne santé », cadran de marche à +6,5 s/j, jauges de beat error et d'amplitude" />
+  </picture>
+</p>
 
 tg-rust mesure une montre mécanique avec un simple micro branché sur
 l'ordinateur. Il affiche sa **marche** (avance ou retard, en secondes par
 jour), son **beat error** (asymétrie entre le tic et le tac, en
 millisecondes) et son **amplitude** (en degrés). Il les explique ensuite en
 clair, avec des voyants et des conseils.
+
+> **Essayer sans micro ni montre** : `cargo run --release -p tg-app -- demo/montre_demo.wav`
+> ouvre l'application sur un enregistrement de démonstration.
 
 Ce dépôt est un fork de vacaboja/tg, dont le code d'origine est conservé
 dans `legacy/`. C'est un portage en Rust du programme
@@ -25,7 +50,17 @@ Le portage ajoute :
 - un **test en six positions** ;
 - des **fiches de montres** avec historique, export CSV et rapport PDF ;
 - l'**enregistrement et la relecture** de fichiers WAV ;
-- une partie **Paramètres**, dont le choix du micro.
+- une partie **Paramètres**, dont le choix du micro ;
+- une interface **claire ou sombre**, qui peut suivre le thème du système.
+
+## Aperçu
+
+| Calibration de la carte son | Paramètres |
+| --- | --- |
+| ![Vue Calibration : calibration NTP sans appareil ou avec une montre à quartz](docs/captures/calibration.png) | ![Vue Paramètres : micro, mesure, calibre, calibration NTP](docs/captures/parametres.png) |
+
+D'autres captures et les résultats attendus sont dans
+[docs/DEMO.md](docs/DEMO.md).
 
 Licence : GNU GPL version 2 uniquement (`GPL-2.0-only`), comme tg. Voir
 `LICENSE`.
@@ -35,7 +70,7 @@ Licence : GNU GPL version 2 uniquement (`GPL-2.0-only`), comme tg. Voir
 Il faut [Rust](https://rustup.rs) stable (1.88 ou plus récent).
 
 ```
-git clone <adresse du dépôt> tg-rust
+git clone https://github.com/TTG-Phyros/tg-rust.git
 cd tg-rust
 cargo build --release
 ```

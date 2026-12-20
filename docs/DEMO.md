@@ -73,12 +73,14 @@ limites du README).
 target/release/tg-rust demo/montre_demo.wav
 ```
 
-Les captures ci-dessous ont été faites avec le binaire release sous
-Windows 11, sur ce même fichier.
+Les captures ci-dessous ont été faites sous Windows 11, sur ce même
+fichier, en thème clair (la première vue est aussi montrée en sombre).
 
 ### Mesure
 
 ![Vue Mesure](captures/mesure.png)
+
+![Vue Mesure en thème sombre](captures/mesure-sombre.png)
 
 Les quatre grandeurs s'affichent en grand. Les voyants verts et les
 phrases du diagnostic n'apparaissent qu'une fois la mesure stable.
