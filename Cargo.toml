@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-only"
 repository = "https://github.com/vacaboja/tg"
-rust-version = "1.80"
+rust-version = "1.88"
 
 [workspace.dependencies]
 tg-core = { path = "crates/core" }
