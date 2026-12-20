@@ -83,6 +83,8 @@ enum Command {
         #[arg(long)]
         quartz: bool,
     },
+    /// Liste les micros (périphériques d'entrée) et leurs fréquences.
+    Devices,
     /// Calibre la carte son à partir d'un enregistrement de montre à quartz.
     Quartz {
         /// Fichier WAV (montre à quartz posée sur le micro).
@@ -159,6 +161,23 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 out.display(),
                 samples.len()
             );
+        }
+        Command::Devices => {
+            let liste =
+                tg_audio::list_input_devices().map_err(|e| CliError::Option(e.to_string()))?;
+            if liste.is_empty() {
+                println!("Aucun micro détecté.");
+            }
+            for d in liste {
+                let freqs: Vec<String> = d.sample_rates.iter().map(u32::to_string).collect();
+                println!(
+                    "{}{} — {} canal(aux), {} Hz",
+                    d.name,
+                    if d.is_default { " (par défaut)" } else { "" },
+                    d.max_channels,
+                    freqs.join(", ")
+                );
+            }
         }
         Command::Quartz { file, points } => {
             let w = read_wav(&file)?;

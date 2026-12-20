@@ -111,3 +111,18 @@ fn erreurs_propres() {
     assert!(!c.status.success());
     let _ = std::fs::remove_file(&corrompu);
 }
+
+#[test]
+fn liste_des_micros_sans_panique() {
+    // Arrange / Act : la machine de test peut n'avoir aucune carte son
+    let d = tg().arg("devices").output().unwrap();
+    // Assert : soit une liste, soit une erreur propre, jamais une panique
+    let sortie = String::from_utf8_lossy(&d.stdout);
+    let erreur = String::from_utf8_lossy(&d.stderr);
+    if d.status.success() {
+        assert!(!sortie.trim().is_empty());
+    } else {
+        assert!(erreur.contains("Erreur"), "{erreur}");
+    }
+    assert!(!erreur.contains("panicked"));
+}

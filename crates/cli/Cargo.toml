@@ -13,4 +13,5 @@ path = "src/main.rs"
 
 [dependencies]
 tg-core.workspace = true
+tg-audio.workspace = true
 clap.workspace = true
