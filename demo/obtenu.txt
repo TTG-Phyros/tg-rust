@@ -1,0 +1,8 @@
+﻿Fichier     : demo/montre_demo.wav (44100 Hz, 30,0 s)
+Cadence     : 28800 bph (détectée)
+Marche      : +6,5 s/j
+Beat error  : 0,39 ms
+Amplitude   : 277°
+Signal      : 4/4
+Stabilité   : ±0,01 s/j (écart-type des 10 dernières mesures)
+Battements  : 239

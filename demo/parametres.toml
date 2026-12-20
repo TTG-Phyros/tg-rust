@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Paramètres injectés dans le WAV de démonstration (montre_demo.wav),
+# générés par : tg-cli synth (voir demo.ps1).
+frequence_hz = 44100
+duree_s = 30
+graine = 2026
+bph = 28800
+marche_s_j = 6.5
+beat_error_ms = 0.4
+amplitude_deg = 275
+angle_levee_deg = 52
+bruit_rms = 0.02
+carte_ppm = 0
+
+# Tolérances de la démonstration (cibles du projet)
+[tolerances]
+marche_s_j = 0.5
+beat_error_ms = 0.1
+amplitude_deg = 5
