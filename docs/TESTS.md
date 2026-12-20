@@ -19,10 +19,10 @@ en français et décrivent le comportement attendu.
 | tg-core | 55 | 9 (parité 7, non-régression 2) | 12 | 1 | 98,5 % |
 | tg-audio | 35 | — | 6 | 1 | 80,4 % |
 | tg-calib | 42 | 6 (simulation NTP) | 9 | 1 | 98,1 % |
-| tg-cli | 9 | 3 (de bout en bout) | 2 | — | 99,3 % |
+| tg-cli | 9 | 4 (de bout en bout) | 2 | — | 99,3 % |
 | tg-app | 88 | — | 12 | — | 65,7 % (voir plus bas) |
 
-En tout : 229 tests unitaires, 18 tests d'intégration et 41 doctests, tous
+En tout : 229 tests unitaires, 19 tests d'intégration et 41 doctests, tous
 passants. La couverture combinée de core, audio et calib est de 94,9 %
 des lignes ; la CI échoue sous 80 %.
 
@@ -119,7 +119,7 @@ multi-positions, historique SQLite, exports CSV et PDF, paramètres
 ### Ligne de commande (tg-cli)
 
 Synthèse puis analyse d'un WAV, calibration quartz de bout en bout,
-messages d'erreur propres, refus des options hors plage.
+messages d'erreur propres, refus des options hors plage, liste des micros sans panique (même sans carte son).
 
 ## Comparaison avec tg compilé
 
