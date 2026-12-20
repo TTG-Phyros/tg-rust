@@ -4,6 +4,7 @@
 
 mod assistant;
 mod calibration;
+mod composants;
 mod mesure;
 mod montres;
 mod parametres;
@@ -16,10 +17,18 @@ use crate::logique::diagnostic::{Seuils, Stabilite};
 use crate::logique::historique::Historique;
 use crate::logique::positions::Sequence;
 use crate::moteur::{Commande, Etat, Mode, Moteur, Source};
-use crate::parametres::{Chemins, Parametres};
+use crate::parametres::{Chemins, Parametres, Theme};
 use eframe::egui;
 use tg_audio::{list_input_devices, CaptureConfig, DeviceInfo};
 use tg_calib::CalibrationStore;
+
+/// Logo de l'application (PNG 256 × 256, produit par `assets/logo.py`).
+const LOGO: &[u8] = include_bytes!("../../assets/logo.png");
+
+/// Logo décodé ; `None` si le PNG est illisible (l'app s'en passe).
+fn logo() -> Option<egui::IconData> {
+    eframe::icon_data::from_png_bytes(LOGO).ok()
+}
 
 /// Vues principales.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +74,8 @@ pub struct App {
     message: Option<(String, bool)>,
     assistant: Option<Assistant>,
     chemin_wav: String,
+    /// Déplie une fois le panneau « Fichier WAV ».
+    ouvrir_fichier: bool,
     vitesse: f64,
     recherche: String,
     derniere_mesure_t: f64,
@@ -78,6 +89,8 @@ pub struct App {
     nouvelle_montre: (String, String),
     reglages_envoyes: Option<tg_core::results::Settings>,
     ntp_enregistre: Option<i64>,
+    /// Logo affiché en tête de la barre latérale.
+    logo: Option<egui::TextureHandle>,
 }
 
 impl App {
@@ -91,6 +104,7 @@ impl App {
             erreurs.push(format!("{e} {}", mettre_de_cote(&chemins.parametres)));
             Parametres::default()
         });
+        composants::appliquer_theme(&cc.egui_ctx, params.theme);
         let store = match CalibrationStore::load(&chemins.calibrations) {
             Ok(s) => s,
             Err(tg_calib::CalibError::StoreNotFound(_)) => CalibrationStore::default(),
@@ -150,6 +164,7 @@ impl App {
             message: (!erreurs.is_empty()).then(|| (erreurs.join("\n"), true)),
             assistant,
             chemin_wav: String::new(),
+            ouvrir_fichier: false,
             vitesse: 1.0,
             recherche: String::new(),
             derniere_mesure_t: 0.0,
@@ -162,6 +177,18 @@ impl App {
             nouvelle_montre: (String::new(), String::new()),
             reglages_envoyes: None,
             ntp_enregistre: None,
+            logo: logo().map(|i| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [i.width as usize, i.height as usize],
+                    &i.rgba,
+                );
+                // mipmaps : le logo est réduit de 256 à 28 px
+                let options = egui::TextureOptions {
+                    mipmap_mode: Some(egui::TextureFilter::Linear),
+                    ..egui::TextureOptions::LINEAR
+                };
+                cc.egui_ctx.load_texture("logo", image, options)
+            }),
         };
         if let Some(v) = demarrage.vue {
             app.vue = v;
@@ -235,62 +262,147 @@ impl App {
         }
     }
 
-    fn barre_haute(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("onglets").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("tg-rust");
-                ui.separator();
+    fn barre_laterale(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("navigation")
+            .resizable(false)
+            .exact_width(210.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(composants::pal_ctx(ctx).lateral)
+                    .inner_margin(egui::Margin::symmetric(12, 18)),
+            )
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("source")
+                    .frame(egui::Frame::new())
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        if composants::entree_nav(ui, false, textes::ASSISTANT) {
+                            self.assistant = Some(Assistant::default());
+                        }
+                        if composants::entree_nav(
+                            ui,
+                            self.vue == Vue::Parametres,
+                            textes::VUE_PARAMETRES,
+                        ) {
+                            self.vue = Vue::Parametres;
+                        }
+                        ui.add_space(4.0);
+                        ui.label(composants::doux(ui, "Thème").small());
+                        let mut theme = self.params.theme;
+                        if composants::segmente(
+                            ui,
+                            &mut theme,
+                            &[
+                                (Theme::Systeme, "Auto"),
+                                (Theme::Clair, "Clair"),
+                                (Theme::Sombre, "Sombre"),
+                            ],
+                        ) {
+                            self.changer_theme(ui.ctx(), theme);
+                        }
+                        ui.add_space(4.0);
+                        self.carte_source(ui);
+                    });
+                ui.horizontal(|ui| {
+                    if let Some(t) = &self.logo {
+                        ui.add(egui::Image::new((t.id(), egui::vec2(28.0, 28.0))));
+                    }
+                    ui.label(
+                        egui::RichText::new("tg-rust")
+                            .size(18.0)
+                            .strong()
+                            .color(composants::pal(ui).texte),
+                    );
+                });
+                ui.add_space(10.0);
                 for (v, t) in [
                     (Vue::Mesure, textes::VUE_MESURE),
                     (Vue::Positions, textes::VUE_POSITIONS),
                     (Vue::Montres, textes::VUE_MONTRES),
                     (Vue::Calibration, textes::VUE_CALIBRATION),
-                    (Vue::Parametres, textes::VUE_PARAMETRES),
                 ] {
-                    ui.selectable_value(&mut self.vue, v, t);
-                }
-                ui.separator();
-                if ui.button(textes::ASSISTANT).clicked() {
-                    self.assistant = Some(Assistant::default());
+                    if composants::entree_nav(ui, self.vue == v, t) {
+                        self.vue = v;
+                    }
                 }
             });
-        });
-        egui::TopBottomPanel::bottom("etat").show(ctx, |ui| {
-            ui.horizontal(|ui| {
+    }
+
+    /// Applique et enregistre le thème, sans message en cas de succès.
+    fn changer_theme(&mut self, ctx: &egui::Context, theme: Theme) {
+        self.params.theme = theme;
+        self.edition.theme = theme;
+        composants::choisir_theme(ctx, theme);
+        if let Err(e) = self.params.enregistrer(&self.chemins.parametres) {
+            self.message = Some((e.to_string(), true));
+        }
+    }
+
+    /// Carte du bas de la barre latérale : source, signal, calibration.
+    fn carte_source(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::new()
+            .fill(composants::pal(ui).fond)
+            .stroke(egui::Stroke::new(1.0_f32, composants::pal(ui).bordure))
+            .corner_radius(10)
+            .inner_margin(10)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.0;
                 let src = self
                     .etat
                     .source
                     .clone()
                     .unwrap_or_else(|| "aucune source".into());
-                ui.label(format!("{src} — {} Hz", self.etat.frequence));
-                ui.separator();
-                ui.label(textes::qualite(self.etat.qualite));
+                ui.horizontal(|ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(src).strong()).truncate());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        mesure::barres_signal(ui, self.etat.signal);
+                    });
+                });
+                let mut ligne = format!("{} Hz", self.etat.frequence);
                 if let Some(n) = &self.etat.niveau {
-                    ui.separator();
-                    ui.label(format!("crête {:.0} dBFS", n.peak_dbfs));
+                    ligne += &format!(" · crête {:.0} dBFS", n.peak_dbfs);
                 }
-                ui.separator();
+                ui.label(composants::doux(ui, ligne).small());
+                ui.label(composants::doux(ui, textes::qualite(self.etat.qualite)).small());
                 match self.calibration_active() {
-                    Some(r) => ui.label(
-                        format!("{} : {:+.2} ppm", textes::CALIBRE_AVEC, r.ppm).replace('.', ","),
-                    ),
-                    None => ui.label("carte son non calibrée"),
-                };
+                    Some(r) => {
+                        ui.label(
+                            composants::doux(
+                                ui,
+                                format!("{} : {:+.2} ppm", textes::CALIBRE_AVEC, r.ppm)
+                                    .replace('.', ","),
+                            )
+                            .small(),
+                        );
+                    }
+                    None => {
+                        let lien = egui::RichText::new("Carte son non calibrée ›")
+                            .small()
+                            .strong()
+                            .color(composants::pal(ui).orange);
+                        if ui.link(lien).clicked() {
+                            self.vue = Vue::Calibration;
+                        }
+                    }
+                }
                 if let Some(i) = self.etat.incidents.last() {
-                    ui.separator();
-                    ui.colored_label(egui::Color32::from_rgb(200, 120, 0), i);
+                    ui.label(
+                        egui::RichText::new(i)
+                            .small()
+                            .color(composants::pal(ui).orange),
+                    );
                 }
             });
-        });
     }
 
     fn bandeau_message(&mut self, ui: &mut egui::Ui) {
         let mut fermer = false;
         if let Some((m, erreur)) = &self.message {
             let c = if *erreur {
-                egui::Color32::from_rgb(200, 40, 40)
+                composants::pal(ui).rouge
             } else {
-                egui::Color32::from_rgb(30, 130, 60)
+                composants::pal(ui).vert
             };
             ui.horizontal(|ui| {
                 ui.colored_label(c, m);
@@ -298,7 +410,7 @@ impl App {
             });
         }
         if let Some(e) = &self.etat.erreur {
-            ui.colored_label(egui::Color32::from_rgb(200, 40, 40), e);
+            ui.colored_label(composants::pal(ui).rouge, e);
         }
         if fermer {
             self.message = None;
@@ -323,8 +435,11 @@ impl eframe::App for App {
         self.suivre_stabilite();
         self.suivre_positions();
         self.suivre_ntp();
-        self.barre_haute(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| {
+        self.barre_laterale(ctx);
+        let marges = egui::Frame::new()
+            .fill(composants::pal_ctx(ctx).fond)
+            .inner_margin(egui::Margin::symmetric(32, 24));
+        egui::CentralPanel::default().frame(marges).show(ctx, |ui| {
             self.bandeau_message(ui);
             egui::ScrollArea::vertical().show(ui, |ui| match self.vue {
                 Vue::Mesure => self.vue_mesure(ui),
@@ -394,11 +509,15 @@ impl Demarrage {
 /// # Erreurs
 /// Erreur d'eframe si la fenêtre ne peut pas être créée.
 pub fn lancer(demarrage: Demarrage) -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default();
+    if let Some(icone) = logo() {
+        viewport = viewport.with_icon(icone);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title(textes::TITRE)
-            .with_inner_size([1100.0, 780.0])
-            .with_min_inner_size([700.0, 500.0]),
+            .with_inner_size([1240.0, 780.0])
+            .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -411,6 +530,12 @@ pub fn lancer(demarrage: Demarrage) -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logo_lisible() {
+        let i = logo().expect("assets/logo.png doit être un PNG valide");
+        assert_eq!((i.width, i.height), (256, 256));
+    }
 
     #[test]
     fn arguments_de_demarrage() {

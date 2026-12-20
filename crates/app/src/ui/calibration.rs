@@ -2,7 +2,8 @@
 //! Vue Calibration : NTP (sans appareil), montre à quartz, calibrations
 //! enregistrées.
 
-use super::mesure::{barres_signal, fr, ORANGE, ROUGE, VERT};
+use super::composants::pal;
+use super::mesure::{barres_signal, fr};
 use super::{textes, unix_maintenant, App};
 use crate::moteur::{Commande, Mode};
 use crate::ntp::{resume, ParametresNtp};
@@ -38,7 +39,7 @@ impl App {
     fn section_ntp(&mut self, ui: &mut egui::Ui) {
         ui.heading(textes::NTP_TITRE);
         ui.label(textes::NTP_EXPLICATION);
-        ui.colored_label(ORANGE, textes::NTP_TEMPERATURE);
+        ui.colored_label(pal(ui).orange, textes::NTP_TEMPERATURE);
         let micro = self.etat.en_marche && !self.source_fichier;
         let en_cours = self.etat.ntp.as_ref().is_some_and(|n| !n.termine);
         ui.horizontal(|ui| {
@@ -94,19 +95,19 @@ impl App {
             None => {}
         }
         if let Some(a) = &n.avertissement {
-            ui.colored_label(ORANGE, a);
+            ui.colored_label(pal(ui).orange, a);
         }
         if let Some(e) = &n.erreur {
             ui.colored_label(
-                ORANGE,
+                pal(ui).orange,
                 format!("Dernière erreur réseau : {e} (nouvel essai dans 30 s)"),
             );
         }
         if let Some(e) = &n.echec {
-            ui.colored_label(ROUGE, format!("Calibration interrompue : {e}"));
+            ui.colored_label(pal(ui).rouge, format!("Calibration interrompue : {e}"));
         }
         if n.resultat.is_some() {
-            ui.colored_label(VERT, textes::NTP_REUSSIE);
+            ui.colored_label(pal(ui).vert, textes::NTP_REUSSIE);
         }
     }
 
@@ -133,7 +134,7 @@ impl App {
         match q.state {
             QuartzState::Acquiring => {}
             QuartzState::Failed => {
-                ui.colored_label(ROUGE, textes::QUARTZ_ECHEC);
+                ui.colored_label(pal(ui).rouge, textes::QUARTZ_ECHEC);
             }
             QuartzState::Done => {
                 if let Some(ppm) = q.result_ppm() {

@@ -1,28 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Vue Mesure : valeurs, diagnostic, bande papier, formes d'onde, source.
 
+use super::composants::{barre, bouton_principal, cadran, carte, doux, pal, segmente};
 use super::{textes, unix_maintenant, App};
 use crate::bande::{centrer, decaler, fenetre_onde, Bande};
 use crate::logique::diagnostic::{
-    diagnostiquer, Contexte, Diagnostic, Orientation, PointStabilite, Remontage, Voyant,
+    diagnostiquer, voyant_de, Contexte, Diagnostic, Indicateur, Orientation, PointStabilite,
+    Remontage, Verdict, Voyant,
 };
 use crate::logique::historique::{Mode as ModeSession, Session};
 use crate::moteur::Commande;
 use eframe::egui::{self, Color32, RichText};
 use egui_plot::{Line, Plot, PlotPoints};
 use tg_core::bph::PRESET_BPH;
-
-pub(super) const VERT: Color32 = Color32::from_rgb(40, 160, 70);
-pub(super) const ORANGE: Color32 = Color32::from_rgb(230, 140, 0);
-pub(super) const ROUGE: Color32 = Color32::from_rgb(210, 40, 40);
-
-pub(super) fn couleur(v: Voyant) -> Color32 {
-    match v {
-        Voyant::Vert => VERT,
-        Voyant::Orange => ORANGE,
-        Voyant::Rouge => ROUGE,
-    }
-}
 
 /// Nombre à la française.
 pub(super) fn fr(x: f64, dec: usize) -> String {
@@ -37,9 +27,9 @@ pub(super) fn fr(x: f64, dec: usize) -> String {
 pub(super) fn barres_signal(ui: &mut egui::Ui, signal: i32) {
     let n = signal.clamp(0, 4);
     let c = match n {
-        0 => ROUGE,
-        1 | 2 => ORANGE,
-        _ => VERT,
+        0 => pal(ui).rouge,
+        1 | 2 => pal(ui).orange,
+        _ => pal(ui).vert,
     };
     let (rep, p) = ui.allocate_painter(egui::vec2(44.0, 18.0), egui::Sense::hover());
     for i in 0..4 {
@@ -49,16 +39,10 @@ pub(super) fn barres_signal(ui: &mut egui::Ui, signal: i32) {
             egui::pos2(x, rep.rect.bottom() - h),
             egui::pos2(x + 7.0, rep.rect.bottom()),
         );
-        let fond = if i < n { c } else { Color32::from_gray(90) };
+        let fond = if i < n { c } else { pal(ui).barre_eteinte };
         p.rect_filled(r, 1.0, fond);
     }
     rep.on_hover_text(format!("{} : {n}/4", textes::SIGNAL));
-}
-
-/// Voyant rond de couleur.
-pub(super) fn voyant(ui: &mut egui::Ui, c: Color32) {
-    let (rep, p) = ui.allocate_painter(egui::vec2(18.0, 18.0), egui::Sense::hover());
-    p.circle_filled(rep.rect.center(), 7.0, c);
 }
 
 impl App {
@@ -111,116 +95,332 @@ impl App {
         }
     }
 
-    fn valeurs(&mut self, ui: &mut egui::Ui) {
-        let m = self.etat.mesure;
-        let couleur_valeur = if self.etat.perime {
-            ORANGE
-        } else {
-            ui.visuals().strong_text_color()
+    fn diagnostic(&self) -> Option<Diagnostic> {
+        let (m, (seuils, st)) = (self.etat.mesure.as_ref()?, self.diag.as_ref()?);
+        Some(diagnostiquer(m, &self.contexte_diagnostic(), st, seuils))
+    }
+
+    /// Zone (couleur du diagnostic) d'une valeur, pour dessiner les jauges.
+    fn zone(&self, i: Indicateur) -> impl Fn(f64) -> Option<Voyant> + '_ {
+        let ctx = self.contexte_diagnostic();
+        move |x| self.diag.as_ref().map(|(s, _)| voyant_de(i, x, &ctx, s))
+    }
+
+    /// Plage affichée par la jauge de chaque indicateur, tirée des seuils.
+    fn plage(&self, i: Indicateur) -> (f64, f64) {
+        let Some((s, _)) = self.diag.as_ref() else {
+            return match i {
+                Indicateur::Marche => (-45.0, 45.0),
+                Indicateur::BeatError => (0.0, 1.8),
+                Indicateur::Amplitude => (150.0, 360.0),
+            };
         };
-        let grand = |t: String| RichText::new(t).size(34.0).strong().color(couleur_valeur);
+        match i {
+            Indicateur::Marche => (-1.5 * s.marche.orange, 1.5 * s.marche.orange),
+            Indicateur::BeatError => (0.0, 1.5 * s.beat_error.orange),
+            Indicateur::Amplitude => (s.amplitude.orange_min - 50.0, s.amplitude.max + 30.0),
+        }
+    }
+
+    fn couleur_valeur(&self, ui: &egui::Ui) -> Color32 {
+        if self.etat.perime {
+            pal(ui).orange
+        } else {
+            pal(ui).texte
+        }
+    }
+
+    fn entete(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            barres_signal(ui, self.etat.signal);
-            if !self.etat.en_marche {
-                ui.label("à l'arrêt");
-            }
-            if self.etat.perime {
-                ui.colored_label(ORANGE, textes::PERIME);
-            }
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("Mesure")
+                        .size(26.0)
+                        .strong()
+                        .color(pal(ui).texte),
+                );
+                let etat = if self.source_fichier {
+                    if self.etat.fin_fichier {
+                        textes::FIN_FICHIER
+                    } else {
+                        "Relecture d'un fichier WAV"
+                    }
+                } else if self.etat.en_marche {
+                    "En direct depuis le micro"
+                } else {
+                    "À l'arrêt"
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(doux(ui, etat));
+                    if let Some((chemin, duree)) = &self.etat.enregistrement {
+                        ui.label(doux(
+                            ui,
+                            format!(
+                                "· enregistrement {} s — {}",
+                                fr(*duree, 0),
+                                chemin.display()
+                            ),
+                        ));
+                    }
+                    if self.etat.perime {
+                        ui.colored_label(pal(ui).orange, textes::PERIME);
+                    }
+                });
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.boutons_source(ui);
+            });
         });
-        egui::Grid::new("valeurs")
-            .num_columns(4)
-            .spacing([40.0, 4.0])
+    }
+
+    fn bandeau_verdict(&self, ui: &mut egui::Ui, d: Option<&Diagnostic>) {
+        let pa = pal(ui);
+        let gris = (pa.bandeaux[0].0, pa.bandeaux[0].1, pa.repere);
+        let (titre, detail, (fond, encre, pastille), attente) = match d {
+            None => (
+                "Diagnostic".to_string(),
+                "En attente d'une mesure.".to_string(),
+                gris,
+                false,
+            ),
+            Some(Diagnostic::EnAttente { raison }) => (
+                "La mesure se stabilise…".to_string(),
+                raison.clone(),
+                gris,
+                true,
+            ),
+            Some(Diagnostic::Verdicts(v)) => {
+                let pire = v.iter().map(|x| x.voyant).max().unwrap_or(Voyant::Vert);
+                let actions: Vec<&str> = v
+                    .iter()
+                    .filter(|x| x.voyant != Voyant::Vert)
+                    .map(|x| x.action.as_str())
+                    .collect();
+                match pire {
+                    Voyant::Vert => (
+                        "Votre montre est en bonne santé".into(),
+                        "Marche, beat error et amplitude sont dans les repères. Rien à faire."
+                            .into(),
+                        (pa.bandeaux[1].0, pa.bandeaux[1].1, pa.vert),
+                        false,
+                    ),
+                    Voyant::Orange => (
+                        "À surveiller".into(),
+                        actions.join(" "),
+                        (pa.bandeaux[2].0, pa.bandeaux[2].1, pa.orange),
+                        false,
+                    ),
+                    Voyant::Rouge => (
+                        "Un réglage est conseillé".into(),
+                        actions.join(" "),
+                        (pa.bandeaux[3].0, pa.bandeaux[3].1, pa.rouge),
+                        false,
+                    ),
+                }
+            }
+        };
+        egui::Frame::new()
+            .fill(fond)
+            .corner_radius(14)
+            .inner_margin(egui::Margin::symmetric(18, 14))
             .show(ui, |ui| {
-                for t in [
-                    textes::MARCHE,
-                    textes::BEAT_ERROR,
-                    textes::AMPLITUDE,
-                    textes::CADENCE,
-                ] {
-                    ui.label(t);
-                }
-                ui.end_row();
-                match &m {
-                    Some(m) => {
-                        let marche = if m.rate_s_per_day.is_finite() {
-                            format!("{:+.1}", m.rate_s_per_day).replace('.', ",")
-                        } else {
-                            textes::PAS_DE_MESURE.into()
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    if attente {
+                        ui.add(egui::Spinner::new().size(28.0));
+                    } else {
+                        let (rep, p) =
+                            ui.allocate_painter(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                        p.circle_filled(rep.rect.center(), 16.0, pastille);
+                        let signe = match d {
+                            Some(Diagnostic::Verdicts(_)) if pastille == pa.vert => "✔",
+                            Some(Diagnostic::Verdicts(_)) => "!",
+                            _ => "…",
                         };
-                        ui.label(grand(format!("{marche} {}", textes::UNITE_MARCHE)));
-                        ui.label(grand(format!(
-                            "{} {}",
-                            fr(m.beat_error_ms, 1),
-                            textes::UNITE_BE
-                        )));
-                        ui.label(grand(m.amplitude_deg.map_or_else(
-                            || textes::PAS_DE_MESURE.into(),
-                            |a| format!("{a:.0}°"),
-                        )));
-                        ui.label(grand(format!("{} {}", m.bph, textes::UNITE_BPH)))
-                            .on_hover_text(if m.bph_guessed {
-                                textes::DEVINE
-                            } else {
-                                textes::IMPOSEE
-                            });
+                        p.text(
+                            rep.rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            signe,
+                            egui::FontId::proportional(17.0),
+                            pa.fond,
+                        );
                     }
-                    None => {
-                        for _ in 0..4 {
-                            ui.label(grand(textes::PAS_DE_MESURE.into()));
-                        }
-                    }
-                }
-                ui.end_row();
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(RichText::new(titre).size(16.0).strong().color(encre));
+                        ui.add(egui::Label::new(RichText::new(detail).color(encre)).wrap());
+                    });
+                });
             });
     }
 
-    fn panneau_diagnostic(&mut self, ui: &mut egui::Ui) {
+    /// Libellé, puis valeur alignée à droite.
+    fn titre_valeur(&self, ui: &mut egui::Ui, libelle: &str, valeur: String, unite: &str) {
         ui.horizontal(|ui| {
-            ui.label("Position :");
-            ui.selectable_value(
+            ui.label(doux(ui, libelle));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(doux(ui, unite).size(15.0));
+                ui.label(
+                    RichText::new(valeur)
+                        .size(26.0)
+                        .strong()
+                        .color(self.couleur_valeur(ui)),
+                );
+            });
+        });
+    }
+
+    fn phrase(ui: &mut egui::Ui, v: Option<&Verdict>) {
+        if let Some(v) = v {
+            ui.add(egui::Label::new(RichText::new(&v.phrase).color(pal(ui).doux)).wrap());
+        }
+    }
+
+    fn carte_marche(&self, ui: &mut egui::Ui, v: Option<&Verdict>) {
+        carte(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                let i = Indicateur::Marche;
+                let r = self.etat.mesure.map(|m| m.rate_s_per_day);
+                let repere = v.map_or(pal(ui).repere, |v| pal(ui).voyant(v.voyant));
+                let rect = cadran(ui, r, self.plage(i), &self.zone(i), repere);
+                let p = ui.painter();
+                let c = rect.center_top() + egui::vec2(0.0, 116.0);
+                let texte = r.filter(|r| r.is_finite()).map_or_else(
+                    || textes::PAS_DE_MESURE.into(),
+                    |r| format!("{r:+.1}").replace('.', ","),
+                );
+                p.text(
+                    c - egui::vec2(0.0, 40.0),
+                    egui::Align2::CENTER_CENTER,
+                    textes::MARCHE,
+                    egui::FontId::proportional(13.0),
+                    pal(ui).doux,
+                );
+                p.text(
+                    c,
+                    egui::Align2::CENTER_CENTER,
+                    texte,
+                    egui::FontId::proportional(50.0),
+                    self.couleur_valeur(ui),
+                );
+                p.text(
+                    c + egui::vec2(0.0, 36.0),
+                    egui::Align2::CENTER_CENTER,
+                    "secondes par jour",
+                    egui::FontId::proportional(14.0),
+                    pal(ui).doux,
+                );
+                Self::phrase(ui, v);
+            });
+        });
+    }
+
+    fn cartes_valeurs(&mut self, ui: &mut egui::Ui, d: Option<&Diagnostic>) {
+        let m = self.etat.mesure;
+        let verdict = |i: Indicateur| match d {
+            Some(Diagnostic::Verdicts(v)) => v.iter().find(|x| x.indicateur == i),
+            _ => None,
+        };
+        for (i, valeur, texte, unite) in [
+            (
+                Indicateur::BeatError,
+                m.map(|m| m.beat_error_ms.abs()),
+                m.map_or(textes::PAS_DE_MESURE.into(), |m| fr(m.beat_error_ms, 1)),
+                textes::UNITE_BE,
+            ),
+            (
+                Indicateur::Amplitude,
+                m.and_then(|m| m.amplitude_deg),
+                m.and_then(|m| m.amplitude_deg)
+                    .map_or(textes::PAS_DE_MESURE.into(), |a| format!("{a:.0}")),
+                "°",
+            ),
+        ] {
+            let v = verdict(i);
+            carte(ui, |ui| {
+                self.titre_valeur(ui, i.libelle(), texte, unite);
+                let repere = v.map_or(pal(ui).repere, |v| pal(ui).voyant(v.voyant));
+                barre(ui, valeur, self.plage(i), &self.zone(i), repere);
+                Self::phrase(ui, v);
+            });
+        }
+        carte(ui, |ui| {
+            let (bph, aide) = m.map_or((textes::PAS_DE_MESURE.into(), ""), |m| {
+                (
+                    m.bph.to_string(),
+                    if m.bph_guessed {
+                        textes::DEVINE
+                    } else {
+                        textes::IMPOSEE
+                    },
+                )
+            });
+            self.titre_valeur(ui, textes::CADENCE, bph, textes::UNITE_BPH);
+            if !aide.is_empty() {
+                ui.label(doux(ui, format!("Cadence {aide}")).small());
+            }
+            self.reglages_cadence(ui);
+        });
+        ui.horizontal(|ui| {
+            ui.label(doux(ui, "Position"));
+            segmente(
+                ui,
                 &mut self.contexte.orientation,
-                Orientation::Horizontale,
-                "à plat",
-            );
-            ui.selectable_value(
-                &mut self.contexte.orientation,
-                Orientation::Verticale,
-                "sur la tranche",
-            );
-            ui.separator();
-            ui.label("Remontage :");
-            ui.selectable_value(&mut self.contexte.remontage, Remontage::Complet, "complet");
-            ui.selectable_value(&mut self.contexte.remontage, Remontage::Partiel, "partiel");
-            ui.selectable_value(
-                &mut self.contexte.remontage,
-                Remontage::Inconnu,
-                "je ne sais pas",
+                &[
+                    (Orientation::Horizontale, "À plat"),
+                    (Orientation::Verticale, "Sur la tranche"),
+                ],
             );
         });
-        let ctx = self.contexte_diagnostic();
-        let (Some(m), Some((seuils, st))) = (self.etat.mesure.as_ref(), self.diag.as_ref()) else {
-            ui.label("Diagnostic : en attente d'une mesure.");
-            return;
-        };
-        match diagnostiquer(m, &ctx, st, seuils) {
-            Diagnostic::EnAttente { raison } => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(raison);
+        ui.horizontal(|ui| {
+            ui.label(doux(ui, "Remontage"));
+            segmente(
+                ui,
+                &mut self.contexte.remontage,
+                &[
+                    (Remontage::Complet, "complet"),
+                    (Remontage::Partiel, "partiel"),
+                    (Remontage::Inconnu, "je ne sais pas"),
+                ],
+            );
+        });
+    }
+
+    fn reglages_cadence(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(doux(ui, textes::P_BPH));
+            let txt = self
+                .params
+                .bph
+                .map_or(textes::P_BPH_AUTO.to_string(), |b| b.to_string());
+            let avant = self.params.bph;
+            egui::ComboBox::from_id_salt("bph_mesure")
+                .selected_text(txt)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.params.bph, None, textes::P_BPH_AUTO);
+                    for b in PRESET_BPH {
+                        ui.selectable_value(&mut self.params.bph, Some(b), b.to_string());
+                    }
                 });
+            ui.label(doux(ui, textes::P_ANGLE));
+            let a = self.params.angle_levee;
+            let glisse = ui.add(
+                egui::DragValue::new(&mut self.params.angle_levee)
+                    .range(10.0..=90.0)
+                    .speed(0.5)
+                    .suffix("°"),
+            );
+            let change = avant != self.params.bph || a != self.params.angle_levee;
+            if change {
+                self.edition.bph = self.params.bph;
+                self.edition.angle_levee = self.params.angle_levee;
+                self.reinitialiser_stabilite();
             }
-            Diagnostic::Verdicts(v) => {
-                for d in v {
-                    ui.horizontal_wrapped(|ui| {
-                        voyant(ui, couleur(d.voyant));
-                        ui.label(RichText::new(d.indicateur.libelle()).strong());
-                        ui.label(&d.phrase);
-                        ui.label(RichText::new(&d.action).italics());
-                    });
-                }
+            // pendant un glissement, on n'écrit le fichier qu'une fois relâché
+            if (change && !glisse.dragged()) || glisse.drag_stopped() {
+                self.enregistrer_params();
             }
-        }
+        });
     }
 
     fn bande(&mut self, ui: &mut egui::Ui) {
@@ -230,8 +430,8 @@ impl App {
         };
         let b = Bande::mesure(self.etat.frequence_analyse as f64, m.bph, m.rate_s_per_day);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(textes::BANDE).strong());
-            ui.label(format!("largeur {} ms", fr(b.largeur_ms(), 1)));
+            ui.label(RichText::new(textes::BANDE).strong().color(pal(ui).texte));
+            ui.label(doux(ui, format!("· {} ms", fr(b.largeur_ms(), 1))));
             if ui.button(textes::GAUCHE).clicked() {
                 self.centrage = decaler(self.centrage, b.largeur(), true);
             }
@@ -245,17 +445,17 @@ impl App {
                 self.moteur.envoyer(Commande::EffacerBande);
             }
         });
-        let largeur = ui.available_width().min(500.0);
-        let (rep, p) = ui.allocate_painter(egui::vec2(largeur, 300.0), egui::Sense::hover());
+        let largeur = ui.available_width();
+        let (rep, p) = ui.allocate_painter(egui::vec2(largeur, 240.0), egui::Sense::hover());
         let r = rep.rect;
-        p.rect_filled(r, 2.0, Color32::from_gray(250));
+        p.rect_filled(r, 10.0, pal(ui).papier[0]);
         let lignes = r.height() as usize;
         for (l, minute) in b.lignes_horaires(lignes) {
             let y = r.top() + l as f32;
             let c = if minute {
-                Color32::from_rgb(230, 150, 150)
+                pal(ui).papier[2]
             } else {
-                Color32::from_gray(215)
+                pal(ui).papier[1]
             };
             p.line_segment(
                 [egui::pos2(r.left(), y), egui::pos2(r.right(), y)],
@@ -263,7 +463,7 @@ impl App {
             );
         }
         if let Some(pente) = b.pente {
-            let bleu = egui::Stroke::new(1.0_f32, Color32::from_rgb(120, 150, 230));
+            let bleu = egui::Stroke::new(1.5_f32, pal(ui).papier[3]);
             for x0 in [0.25f32, 0.75] {
                 let x1 = x0 + pente as f32 * r.height();
                 p.line_segment(
@@ -285,7 +485,7 @@ impl App {
                 r.left() + pt.x as f32 * r.width(),
                 r.top() + pt.ligne as f32,
             );
-            p.circle_filled(pos, 1.3, Color32::BLACK);
+            p.circle_filled(pos, 1.4, pal(ui).texte);
         }
     }
 
@@ -294,49 +494,36 @@ impl App {
             return;
         };
         let f = res.sample_rate as f64;
-        ui.vertical(|ui| {
-            for (nom, centre) in [(textes::TIC, res.tic), (textes::TAC, res.toc)] {
-                ui.vertical(|ui| {
-                    ui.label(nom);
-                    let pts = fenetre_onde(&res.waveform, centre, f, 25.0, 10.0, res.waveform_max);
-                    Plot::new(nom)
-                        .width(260.0)
-                        .height(120.0)
-                        .allow_drag(false)
-                        .allow_zoom(false)
-                        .allow_scroll(false)
-                        .include_y(0.0)
-                        .include_y(1.0)
-                        .x_axis_label("ms")
-                        .show(ui, |pu| pu.line(Line::new(PlotPoints::from(pts))));
-                });
-            }
-        });
+        for (nom, centre) in [(textes::TIC, res.tic), (textes::TAC, res.toc)] {
+            carte(ui, |ui| {
+                ui.label(RichText::new(nom).strong().color(pal(ui).texte));
+                let accent = pal(ui).accent;
+                let pts = fenetre_onde(&res.waveform, centre, f, 25.0, 10.0, res.waveform_max);
+                Plot::new(nom)
+                    .width(ui.available_width())
+                    .height(96.0)
+                    .allow_drag(false)
+                    .allow_zoom(false)
+                    .allow_scroll(false)
+                    .include_y(0.0)
+                    .include_y(1.0)
+                    .x_axis_label("ms")
+                    .show(ui, |pu| {
+                        pu.line(Line::new(PlotPoints::from(pts)).color(accent))
+                    });
+            });
+        }
     }
 
-    fn panneau_source(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(!self.source_fichier, textes::SOURCE_MICRO)
-                .clicked()
-            {
-                self.ouvrir_micro();
-            }
-            if self.etat.en_marche {
-                if ui.button(textes::ARRETER).clicked() {
-                    self.moteur.envoyer(Commande::Arreter);
-                }
-            } else if ui.button(textes::DEMARRER).clicked() {
-                self.ouvrir_micro();
-            }
-            ui.separator();
+    /// Boutons de l'en-tête (dans une mise en page de droite à gauche).
+    fn boutons_source(&mut self, ui: &mut egui::Ui) {
+        {
             match &self.etat.enregistrement {
-                Some((chemin, duree)) => {
+                Some((chemin, _)) => {
                     if ui.button(textes::ARRETER_ENREGISTREMENT).clicked() {
                         self.moteur.envoyer(Commande::Enregistrer(None));
                         self.chemin_wav = chemin.display().to_string();
                     }
-                    ui.label(format!("{} s — {}", fr(*duree, 0), chemin.display()));
                 }
                 None => {
                     if ui
@@ -357,52 +544,83 @@ impl App {
                     }
                 }
             }
-        });
-        ui.collapsing(textes::SOURCE_FICHIER, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(textes::CHEMIN_WAV);
-                ui.text_edit_singleline(&mut self.chemin_wav);
-            });
-            ui.horizontal(|ui| {
-                ui.label(textes::VITESSE);
-                for v in [1.0, 4.0, 16.0] {
-                    ui.selectable_value(&mut self.vitesse, v, format!("×{v}"));
+            if self.etat.en_marche {
+                if ui.button(textes::ARRETER).clicked() {
+                    self.moteur.envoyer(Commande::Arreter);
                 }
-                if ui.button(textes::RELIRE).clicked() && !self.chemin_wav.trim().is_empty() {
-                    self.relire(self.chemin_wav.trim().into());
-                }
-            });
-            if self.source_fichier && self.etat.fin_fichier {
-                ui.label(textes::FIN_FICHIER);
+            } else if ui.button(textes::DEMARRER).clicked() {
+                self.ouvrir_micro();
             }
-            let dossier = self
-                .params
-                .dossier_enregistrements
-                .clone()
-                .unwrap_or_else(|| self.chemins.enregistrements.clone());
-            let mut wavs: Vec<_> = std::fs::read_dir(&dossier)
-                .map(|d| {
-                    d.filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
-                        .collect()
-                })
-                .unwrap_or_default();
-            wavs.sort();
-            if !wavs.is_empty() {
-                ui.label(textes::ENREGISTREMENTS);
-                for w in wavs.iter().rev().take(10) {
-                    if ui
-                        .link(
-                            w.file_name()
-                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                        )
-                        .clicked()
-                    {
-                        self.chemin_wav = w.display().to_string();
+            let mut fichier = self.source_fichier;
+            if segmente(
+                ui,
+                &mut fichier,
+                // mise en page de droite à gauche : ordre inversé à l'écran
+                &[
+                    (true, textes::SOURCE_FICHIER),
+                    (false, textes::SOURCE_MICRO),
+                ],
+            ) {
+                if fichier {
+                    self.ouvrir_fichier = true;
+                } else {
+                    self.ouvrir_micro();
+                }
+            }
+        }
+    }
+
+    fn panneau_fichier(&mut self, ui: &mut egui::Ui) {
+        let ouvrir = std::mem::take(&mut self.ouvrir_fichier);
+        egui::CollapsingHeader::new(textes::SOURCE_FICHIER)
+            .open(ouvrir.then_some(true))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(textes::CHEMIN_WAV);
+                    ui.text_edit_singleline(&mut self.chemin_wav);
+                });
+                ui.horizontal(|ui| {
+                    ui.label(textes::VITESSE);
+                    for v in [1.0, 4.0, 16.0] {
+                        ui.selectable_value(&mut self.vitesse, v, format!("×{v}"));
+                    }
+                    if ui.button(textes::RELIRE).clicked() && !self.chemin_wav.trim().is_empty() {
+                        self.relire(self.chemin_wav.trim().into());
+                    }
+                });
+                if self.source_fichier && self.etat.fin_fichier {
+                    ui.label(textes::FIN_FICHIER);
+                }
+                let dossier = self
+                    .params
+                    .dossier_enregistrements
+                    .clone()
+                    .unwrap_or_else(|| self.chemins.enregistrements.clone());
+                let mut wavs: Vec<_> = std::fs::read_dir(&dossier)
+                    .map(|d| {
+                        d.filter_map(|e| e.ok().map(|e| e.path()))
+                            .filter(|p| {
+                                p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav"))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                wavs.sort();
+                if !wavs.is_empty() {
+                    ui.label(textes::ENREGISTREMENTS);
+                    for w in wavs.iter().rev().take(10) {
+                        if ui
+                            .link(
+                                w.file_name()
+                                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                            )
+                            .clicked()
+                        {
+                            self.chemin_wav = w.display().to_string();
+                        }
                     }
                 }
-            }
-        });
+            });
     }
 
     fn bandeau_calibration(&mut self, ui: &mut egui::Ui) {
@@ -432,7 +650,7 @@ impl App {
         };
         if let Some(t) = texte {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(ORANGE, t);
+                ui.colored_label(pal(ui).orange, t);
                 if ui.button(textes::CALIBRER).clicked() {
                     self.vue = super::Vue::Calibration;
                 }
@@ -464,7 +682,7 @@ impl App {
             if ui
                 .add_enabled(
                     ok,
-                    egui::Button::new("Enregistrer cette mesure dans la fiche"),
+                    bouton_principal(ui, "Enregistrer cette mesure dans la fiche"),
                 )
                 .clicked()
             {
@@ -509,52 +727,40 @@ impl App {
     }
 
     pub(super) fn vue_mesure(&mut self, ui: &mut egui::Ui) {
+        self.entete(ui);
+        self.panneau_fichier(ui);
         self.bandeau_calibration(ui);
-        self.panneau_source(ui);
-        ui.separator();
-        self.valeurs(ui);
-        ui.horizontal(|ui| {
-            ui.label(textes::P_BPH);
-            let txt = self
-                .params
-                .bph
-                .map_or(textes::P_BPH_AUTO.to_string(), |b| b.to_string());
-            let avant = self.params.bph;
-            egui::ComboBox::from_id_salt("bph_mesure")
-                .selected_text(txt)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.params.bph, None, textes::P_BPH_AUTO);
-                    for b in PRESET_BPH {
-                        ui.selectable_value(&mut self.params.bph, Some(b), b.to_string());
-                    }
-                });
-            ui.label(textes::P_ANGLE);
-            let a = self.params.angle_levee;
-            let glisse = ui.add(
-                egui::DragValue::new(&mut self.params.angle_levee)
-                    .range(10.0..=90.0)
-                    .speed(0.5)
-                    .suffix("°"),
-            );
-            let change = avant != self.params.bph || a != self.params.angle_levee;
-            if change {
-                self.edition.bph = self.params.bph;
-                self.edition.angle_levee = self.params.angle_levee;
-                self.reinitialiser_stabilite();
-            }
-            // pendant un glissement, on n'écrit le fichier qu'une fois relâché
-            if (change && !glisse.dragged()) || glisse.drag_stopped() {
-                self.enregistrer_params();
-            }
-        });
-        ui.separator();
-        self.panneau_diagnostic(ui);
+        let d = self.diagnostic();
+        self.bandeau_verdict(ui, d.as_ref());
         self.enregistrer_mesure(ui);
-        ui.separator();
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| self.bande(ui));
+        let marche = match &d {
+            Some(Diagnostic::Verdicts(v)) => v.iter().find(|x| x.indicateur == Indicateur::Marche),
+            _ => None,
+        };
+        ui.columns(2, |c| {
+            self.carte_marche(&mut c[0], marche);
+            self.cartes_valeurs(&mut c[1], d.as_ref());
+        });
+        // côte à côte si la place suffit, sinon l'un sous l'autre
+        let large = ui.available_width() > 760.0;
+        let sens = if large {
+            egui::Layout::left_to_right(egui::Align::Min)
+        } else {
+            egui::Layout::top_down(egui::Align::Min)
+        };
+        ui.with_layout(sens, |ui| {
+            let l = if large {
+                ui.available_width() - 316.0
+            } else {
+                ui.available_width()
+            };
+            ui.allocate_ui(egui::vec2(l, 0.0), |ui| {
+                carte(ui, |ui| {
+                    self.bande(ui);
+                    ui.add(egui::Label::new(doux(ui, textes::LEGENDE_BANDE).small()).wrap());
+                });
+            });
             ui.vertical(|ui| self.formes_d_onde(ui));
         });
-        ui.label(RichText::new(textes::LEGENDE_BANDE).small());
     }
 }

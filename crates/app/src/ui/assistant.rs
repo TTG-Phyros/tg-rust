@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Fenêtre de l'assistant de première utilisation.
 
+use super::composants::pal;
 use super::mesure::{barres_signal, fr};
 use super::{textes, App, Vue};
 use crate::assistant::{Assistant, Contexte, Etape, CONSEILS_PLACEMENT};
@@ -173,7 +174,7 @@ impl App {
                 ui.add_space(8.0);
                 if let Err(r) = a.peut_avancer(&c) {
                     if a.etape() != Etape::Fin {
-                        ui.colored_label(super::mesure::ORANGE, r);
+                        ui.colored_label(pal(ui).orange, r);
                     }
                 }
                 ui.separator();

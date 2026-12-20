@@ -479,6 +479,23 @@ pub fn diagnostiquer(
     }
 }
 
+/// Couleur que le diagnostic donnerait à `valeur` (s/j, ms ou °) : sert à
+/// dessiner les zones des jauges avec exactement les mêmes seuils.
+pub fn voyant_de(
+    indicateur: Indicateur,
+    valeur: f64,
+    contexte: &Contexte,
+    seuils: &Seuils,
+) -> Voyant {
+    match indicateur {
+        Indicateur::Marche => verdict_marche(valeur, contexte, &seuils.marche).voyant,
+        Indicateur::BeatError => verdict_beat_error(valeur, &seuils.beat_error).voyant,
+        Indicateur::Amplitude => {
+            verdict_amplitude(Some(valeur), contexte, &seuils.amplitude).voyant
+        }
+    }
+}
+
 /// Formate un nombre à la française (virgule décimale).
 fn fr(v: f64, decimales: usize) -> String {
     format!("{v:.decimales$}").replace('.', ",")
@@ -690,6 +707,29 @@ mod tests {
             sigma_s: 0.0,
             effective_sample_rate: 44100.0,
         }
+    }
+
+    #[test]
+    fn voyant_de_suit_les_seuils() {
+        let s = seuils();
+        let c = Contexte::default();
+        assert_eq!(voyant_de(Indicateur::Marche, 5.0, &c, &s), Voyant::Vert);
+        assert_eq!(voyant_de(Indicateur::Marche, -20.0, &c, &s), Voyant::Orange);
+        assert_eq!(voyant_de(Indicateur::Marche, 40.0, &c, &s), Voyant::Rouge);
+        assert_eq!(voyant_de(Indicateur::BeatError, 0.4, &c, &s), Voyant::Vert);
+        assert_eq!(voyant_de(Indicateur::BeatError, 2.0, &c, &s), Voyant::Rouge);
+        assert_eq!(
+            voyant_de(Indicateur::Amplitude, 230.0, &c, &s),
+            Voyant::Orange
+        );
+        let debout = Contexte {
+            orientation: Orientation::Verticale,
+            ..c
+        };
+        assert_eq!(
+            voyant_de(Indicateur::Amplitude, 230.0, &debout, &s),
+            Voyant::Vert
+        );
     }
 
     fn point(t: f64, marche: f64, signal: u8) -> PointStabilite {

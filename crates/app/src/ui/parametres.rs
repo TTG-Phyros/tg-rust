@@ -66,7 +66,7 @@ impl App {
         });
         if self.peripheriques.is_empty() {
             ui.colored_label(
-                egui::Color32::from_rgb(210, 40, 40),
+                super::composants::pal(ui).rouge,
                 "Aucun micro détecté : branchez-en un puis actualisez la liste.",
             );
         }

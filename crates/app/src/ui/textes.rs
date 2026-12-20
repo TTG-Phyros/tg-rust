@@ -17,11 +17,8 @@ pub const VUE_PARAMETRES: &str = "Paramètres";
 pub const ASSISTANT: &str = "Assistant";
 
 pub const MARCHE: &str = "Marche";
-pub const BEAT_ERROR: &str = "Beat error";
-pub const AMPLITUDE: &str = "Amplitude";
 pub const CADENCE: &str = "Cadence";
 pub const SIGNAL: &str = "Signal";
-pub const UNITE_MARCHE: &str = "s/j";
 pub const UNITE_BE: &str = "ms";
 pub const UNITE_BPH: &str = "bph";
 pub const PAS_DE_MESURE: &str = "---";

@@ -45,6 +45,21 @@ impl fmt::Display for ParametresError {
 
 impl std::error::Error for ParametresError {}
 
+/// Thème de l'interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Toujours clair.
+    Clair,
+    /// Toujours sombre.
+    Sombre,
+    /// Suit le thème clair ou sombre du système (une valeur inconnue du
+    /// fichier revient à celle-ci ; serde la veut en dernier).
+    #[default]
+    #[serde(other)]
+    Systeme,
+}
+
 /// Paramètres persistants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,6 +100,8 @@ pub struct Parametres {
     pub fichier_seuils: Option<PathBuf>,
     /// Vrai quand l'assistant de première utilisation a été terminé.
     pub assistant_termine: bool,
+    /// Thème de l'interface.
+    pub theme: Theme,
 }
 
 impl Default for Parametres {
@@ -107,6 +124,7 @@ impl Default for Parametres {
             dossier_enregistrements: None,
             fichier_seuils: None,
             assistant_termine: false,
+            theme: Theme::Systeme,
         }
     }
 }
@@ -275,6 +293,18 @@ mod tests {
         };
         assert_eq!(Parametres::depuis_toml(&p.vers_toml().unwrap()).unwrap(), p);
         assert_eq!(Parametres::depuis_toml("").unwrap(), Parametres::default());
+    }
+
+    #[test]
+    fn theme_lu_et_valeur_inconnue_ignoree() {
+        let p = Parametres::depuis_toml("theme = \"sombre\"").unwrap();
+        assert_eq!(p.theme, Theme::Sombre);
+        let p = Parametres::depuis_toml("theme = \"bleu\"").unwrap();
+        assert_eq!(p.theme, Theme::Systeme);
+        assert!(Parametres::default()
+            .vers_toml()
+            .unwrap()
+            .contains("theme = \"systeme\""));
     }
 
     #[test]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Vue du test multi-positions (6 positions).
 
-use super::mesure::{barres_signal, fr, ORANGE};
+use super::composants::pal;
+use super::mesure::{barres_signal, fr};
 use super::{textes, unix_maintenant, App};
 use crate::logique::historique::{Mode as ModeSession, Session};
 use crate::logique::positions::{EtatSequence, Position, Resultats, Sequence};
@@ -143,7 +144,7 @@ impl App {
                     seq.mesures(position).len()
                 ));
                 if self.etat.signal < 3 {
-                    ui.colored_label(ORANGE, "Signal trop faible : les mesures ne sont pas gardées. Vérifiez le contact du micro.");
+                    ui.colored_label(pal(ui).orange, "Signal trop faible : les mesures ne sont pas gardées. Vérifiez le contact du micro.");
                 }
             }
             EtatSequence::Terminee => {
