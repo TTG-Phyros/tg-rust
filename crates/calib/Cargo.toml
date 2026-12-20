@@ -1,5 +1,6 @@
 [package]
 name = "tg-calib"
+description = "Calibration de la carte son du timegrapher (NTP, horloge système, montre à quartz)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,3 +9,5 @@ rust-version.workspace = true
 
 [dependencies]
 tg-core.workspace = true
+serde.workspace = true
+toml.workspace = true
