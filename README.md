@@ -67,7 +67,12 @@ Licence : GNU GPL version 2 uniquement (`GPL-2.0-only`), comme tg. Voir
 
 ## Installation
 
-Il faut [Rust](https://rustup.rs) stable (1.88 ou plus récent).
+Des exécutables prêts à l'emploi pour Windows et Linux (x86_64) sont publiés
+sur la page [Releases](https://github.com/TTG-Phyros/tg-rust/releases). Sous
+Linux, il faut les bibliothèques ALSA, GTK 3 et xkbcommon (présentes sur la
+plupart des bureaux).
+
+Pour compiler soi-même, il faut [Rust](https://rustup.rs) stable (1.88 ou plus récent).
 
 ```
 git clone https://github.com/TTG-Phyros/tg-rust.git
