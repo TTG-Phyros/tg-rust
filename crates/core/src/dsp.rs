@@ -40,6 +40,11 @@ use std::sync::Arc;
 pub const FILTER_CUTOFF_HZ: f64 = 3000.0;
 /// Nombre maximal d'événements rendus par une analyse (`EVENTS_MAX`).
 pub const EVENTS_MAX: usize = 100;
+/// Période maximale acceptée, en fraction de la fréquence d'échantillonnage
+/// (s). tg rejette toute période ≥ 0,5 s (`legacy/src/algo.c`, « Detected
+/// period too long »), ce qui exclut 12 000 bph et une montre à 14 400 bph
+/// qui retarde ; on accepte jusqu'à 0,65 s (cf. D-13).
+pub const MAX_PERIOD_FRACTION: f64 = 0.65;
 /// Fréquence d'échantillonnage minimale acceptée, en Hz (le filtre à 3 kHz
 /// exige plus de 6 kHz ; on garde une marge).
 pub const MIN_SAMPLE_RATE: u32 = 8000;
@@ -898,7 +903,7 @@ impl StepProcessor {
         self.events.clear();
         self.prepare_data(!input.light);
         self.ready = self.compute_period(input.bph);
-        if self.ready && self.period >= (self.sample_rate / 2) as f64 {
+        if self.ready && self.period >= MAX_PERIOD_FRACTION * self.sample_rate as f64 {
             self.ready = false;
         }
         if !self.ready {
@@ -1094,8 +1099,9 @@ mod tests {
     }
 
     #[test]
-    fn periode_trop_longue_rejetee() {
-        // 12 000 bph : période de 0,6 s >= sr/2 (limite de tg, D-07)
+    fn douze_mille_bph_accepte() {
+        // 12 000 bph : période de 0,6 s, rejetée par tg (≥ sr/2) mais
+        // acceptée ici (< 0,65·sr, D-13)
         let p = SynthParams {
             bph: 12000,
             duration_s: 8.0,
@@ -1104,10 +1110,13 @@ mod tests {
         let sig = generate(&p).unwrap();
         let mut s = StepProcessor::new(p.sample_rate, 4 * p.sample_rate as usize).unwrap();
         s.load(&sig);
-        assert!(!s.process(&StepInput {
+        assert!(s.process(&StepInput {
             timestamp: sig.len() as u64,
             bph: Some(12000),
             ..StepInput::default()
         }));
+        let r = s.result().unwrap();
+        assert!((r.period / p.sample_rate as f64 - 0.6).abs() < 1e-3);
+        assert!(r.period < MAX_PERIOD_FRACTION * p.sample_rate as f64);
     }
 }
