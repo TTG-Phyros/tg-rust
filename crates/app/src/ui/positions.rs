@@ -102,6 +102,7 @@ impl App {
         let Some(seq) = self.sequence.clone() else {
             if ui.button("▶ Commencer le test").clicked() {
                 let ordre: Vec<Position> = Position::TOUTES.to_vec();
+                self.positions_montre = None;
                 self.sequence = Some(Sequence::nouvelle(
                     ordre,
                     self.params.stabilisation_s,
@@ -226,6 +227,7 @@ impl App {
                     notes: String::new(),
                     details: Some(resume_positions(r)),
                 };
+                self.positions_montre = self.montre_choisie;
                 self.ajouter_session(&s, "Résultat multi-positions enregistré.");
             }
         });

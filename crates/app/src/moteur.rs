@@ -466,6 +466,25 @@ fn publier(partage: &Arc<Mutex<Etat>>, e: &Etat) {
     }
 }
 
+/// Termine l'enregistrement en cours ; renvoie l'erreur éventuelle.
+fn finir_enregistrement(e: &mut Option<(WavRecorder, PathBuf)>) -> Option<String> {
+    e.take()
+        .and_then(|(r, _)| r.finish().err())
+        .map(|e| e.to_string())
+}
+
+/// Arrête la calibration NTP en cours ; renvoie son dernier état, marqué
+/// interrompu, pour que l'interface explique pourquoi elle a disparu.
+fn interrompre_ntp(ntp: &mut Option<PiloteNtp>) -> Option<EtatNtp> {
+    let n = ntp.take()?;
+    let mut e = n.etat();
+    if !e.termine {
+        e.termine = true;
+        e.echec = Some("la source audio a changé ou a été arrêtée.".into());
+    }
+    Some(e)
+}
+
 fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn() + Send>) {
     let mut entree: Option<Entree> = None;
     let mut traitement: Option<Traitement> = None;
@@ -474,6 +493,7 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
     let mut enregistreur: Option<(WavRecorder, PathBuf)> = None;
     let mut ntp: Option<PiloteNtp> = None;
     let mut erreur: Option<String> = None;
+    let mut ntp_precedent: Option<EtatNtp> = None;
     let mut dernier = Instant::now();
     loop {
         // commandes
@@ -483,7 +503,8 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
                 Ok(Commande::Demarrer(s)) => {
                     entree = None;
                     traitement = None;
-                    ntp = None;
+                    ntp_precedent = interrompre_ntp(&mut ntp).or(ntp_precedent);
+                    let fin = finir_enregistrement(&mut enregistreur);
                     match ouvrir(&s) {
                         Ok((e, nom, f, ch)) => match Traitement::new(f, ch) {
                             Ok(mut t) => {
@@ -496,12 +517,18 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
                         },
                         Err(e) => erreur = Some(e),
                     }
+                    if fin.is_some() {
+                        erreur = fin;
+                    }
                     dernier = Instant::now();
                 }
                 Ok(Commande::Arreter) => {
                     entree = None;
                     traitement = None;
-                    ntp = None;
+                    ntp_precedent = interrompre_ntp(&mut ntp).or(ntp_precedent);
+                    if let Some(e) = finir_enregistrement(&mut enregistreur) {
+                        erreur = Some(e);
+                    }
                 }
                 Ok(Commande::Reglages(r)) => reglages = r,
                 Ok(Commande::Mode(m)) => mode = m,
@@ -577,7 +604,9 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
                 Entree::Fichier(l) => {
                     let bloc = l.lire(dt).to_vec();
                     if let Some((r, _)) = enregistreur.as_mut() {
-                        let _ = r.write(&bloc);
+                        if let Err(e) = r.write(&bloc) {
+                            erreur = Some(e.to_string());
+                        }
                     }
                     t.recevoir(&bloc);
                     t.etat_mut().fin_fichier = l.fini();
@@ -587,6 +616,9 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
             if let Some(n) = ntp.as_mut() {
                 n.cycle();
                 t.etat_mut().ntp = Some(n.etat());
+                ntp_precedent = None;
+            } else {
+                t.etat_mut().ntp = ntp_precedent.clone();
             }
             t.etat_mut().enregistrement = enregistreur
                 .as_ref()
@@ -747,5 +779,40 @@ mod tests {
         assert!(format!("{m:?}").contains("Moteur"));
         drop(m);
         let _ = std::fs::remove_file(chemin);
+    }
+
+    #[test]
+    fn changer_de_source_finalise_l_enregistrement() {
+        let p = SynthParams {
+            duration_s: 4.0,
+            ..SynthParams::default()
+        };
+        let dir = std::env::temp_dir();
+        let source = dir.join(format!("tg-moteur-src-{}.wav", std::process::id()));
+        let copie = dir.join(format!("tg-moteur-copie-{}.wav", std::process::id()));
+        tg_core::wav::write_wav(
+            &source,
+            p.sample_rate,
+            &generate(&p).unwrap(),
+            tg_core::wav::WavFormat::Pcm16,
+        )
+        .unwrap();
+        let m = Moteur::lancer(Box::new(|| {}));
+        m.envoyer(Commande::Demarrer(Source::Fichier {
+            chemin: source.clone(),
+            vitesse: 10.0,
+        }));
+        std::thread::sleep(Duration::from_millis(200));
+        m.envoyer(Commande::Enregistrer(Some(copie.clone())));
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(m.etat().enregistrement.is_some());
+        m.envoyer(Commande::Arreter);
+        std::thread::sleep(Duration::from_millis(300));
+        let w = read_wav(&copie).unwrap();
+        assert_eq!(w.sample_rate, p.sample_rate);
+        assert!(!w.samples.is_empty());
+        drop(m);
+        let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(copie);
     }
 }

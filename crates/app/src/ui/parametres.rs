@@ -207,10 +207,7 @@ impl App {
         let modifie = self.edition != self.params;
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(
-                    modifie,
-                    egui::Button::new(textes::P_ENREGISTRER),
-                )
+                .add_enabled(modifie, egui::Button::new(textes::P_ENREGISTRER))
                 .clicked()
             {
                 let source_changee = self.edition.peripherique != self.params.peripherique

@@ -530,16 +530,20 @@ impl App {
                 });
             ui.label(textes::P_ANGLE);
             let a = self.params.angle_levee;
-            ui.add(
+            let glisse = ui.add(
                 egui::DragValue::new(&mut self.params.angle_levee)
                     .range(10.0..=90.0)
                     .speed(0.5)
                     .suffix("°"),
             );
-            if avant != self.params.bph || a != self.params.angle_levee {
+            let change = avant != self.params.bph || a != self.params.angle_levee;
+            if change {
                 self.edition.bph = self.params.bph;
                 self.edition.angle_levee = self.params.angle_levee;
                 self.reinitialiser_stabilite();
+            }
+            // pendant un glissement, on n'écrit le fichier qu'une fois relâché
+            if (change && !glisse.dragged()) || glisse.drag_stopped() {
                 self.enregistrer_params();
             }
         });

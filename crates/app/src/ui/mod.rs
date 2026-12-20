@@ -8,7 +8,7 @@ mod mesure;
 mod montres;
 mod parametres;
 mod positions;
-pub mod textes;
+mod textes;
 
 use crate::assistant::Assistant;
 use crate::logique::calibres::BaseCalibres;
@@ -73,6 +73,8 @@ pub struct App {
     pos_horodatage: u64,
     confirmer_suppression: bool,
     montre_choisie: Option<i64>,
+    /// Montre dans la fiche de laquelle le test multi-positions a été enregistré.
+    positions_montre: Option<i64>,
     nouvelle_montre: (String, String),
     reglages_envoyes: Option<tg_core::results::Settings>,
     ntp_enregistre: Option<i64>,
@@ -86,14 +88,14 @@ impl App {
         let chemins = Chemins::standard();
         let mut erreurs = Vec::new();
         let params = Parametres::charger(&chemins.parametres).unwrap_or_else(|e| {
-            erreurs.push(e.to_string());
+            erreurs.push(format!("{e} {}", mettre_de_cote(&chemins.parametres)));
             Parametres::default()
         });
         let store = match CalibrationStore::load(&chemins.calibrations) {
             Ok(s) => s,
             Err(tg_calib::CalibError::StoreNotFound(_)) => CalibrationStore::default(),
             Err(e) => {
-                erreurs.push(e.to_string());
+                erreurs.push(format!("{e} {}", mettre_de_cote(&chemins.calibrations)));
                 CalibrationStore::default()
             }
         };
@@ -156,6 +158,7 @@ impl App {
             pos_horodatage: 0,
             confirmer_suppression: false,
             montre_choisie: None,
+            positions_montre: None,
             nouvelle_montre: (String::new(), String::new()),
             reglages_envoyes: None,
             ntp_enregistre: None,
@@ -209,8 +212,14 @@ impl App {
     }
 
     fn reglages(&self) -> tg_core::results::Settings {
-        self.params
-            .reglages(self.calibration_active().map_or(0.0, |r| r.ppm))
+        let mut r = self
+            .params
+            .reglages(self.calibration_active().map_or(0.0, |r| r.ppm));
+        if self.assistant.is_some() {
+            // l'assistant doit montrer la cadence réellement détectée
+            r.bph = None;
+        }
+        r
     }
 
     fn enregistrer_store(&mut self) {
@@ -310,12 +319,7 @@ impl eframe::App for App {
             self.moteur.envoyer(Commande::Reglages(r));
             self.reglages_envoyes = Some(r);
         }
-        let mode = if self.vue == Vue::Calibration {
-            self.mode
-        } else {
-            Mode::Mesure
-        };
-        self.moteur.envoyer(Commande::Mode(mode));
+        self.moteur.envoyer(Commande::Mode(self.mode));
         self.suivre_stabilite();
         self.suivre_positions();
         self.suivre_ntp();
@@ -331,6 +335,25 @@ impl eframe::App for App {
             });
         });
         self.fenetre_assistant(ctx);
+    }
+}
+
+/// Renomme un fichier illisible en `.bak` pour qu'une sauvegarde ne
+/// l'écrase pas ; renvoie le texte à ajouter au message d'erreur.
+fn mettre_de_cote(chemin: &std::path::Path) -> String {
+    let bak = chemin.with_extension("toml.bak");
+    match std::fs::rename(chemin, &bak) {
+        Ok(()) => format!("(copie conservée : {})", bak.display()),
+        Err(_) => String::new(),
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // une calibration NTP qui a abouti juste avant la fermeture est
+        // enregistrée même si l'interface ne s'est pas redessinée
+        self.etat = self.moteur.etat();
+        self.suivre_ntp();
     }
 }
 

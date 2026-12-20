@@ -90,12 +90,20 @@ fn travailleur(
     rx: Receiver<()>,
     tx: Sender<Reponse>,
 ) {
+    // le repli n'est tenté que tant qu'aucune salve n'a réussi : ensuite, une
+    // panne passagère ne doit pas faire perdre la mesure accumulée
+    let mut deja_reussi = false;
     while rx.recv().is_ok() {
         let r = match best_of_burst(source.as_mut(), taille) {
-            Ok(s) => Reponse::Mesure(s, source.label()),
-            Err(e) => match repli.take().map(|mut f| f()) {
+            Ok(s) => {
+                deja_reussi = true;
+                Reponse::Mesure(s, source.label())
+            }
+            Err(e) if deja_reussi => Reponse::Erreur(e.to_string()),
+            Err(e) => match repli.as_mut().map(|f| f()) {
                 Some(Ok((s, avert))) => {
                     source = s;
+                    repli = None;
                     Reponse::Repli(format!("{e}. {avert}"))
                 }
                 Some(Err(m)) => Reponse::Erreur(format!("{e}. {m}")),
@@ -270,6 +278,7 @@ impl PiloteNtp {
                     self.session = NtpCalibration::new(self.session.config().clone());
                     self.etat.avertissement = Some(avert);
                     self.prochain_essai = maintenant;
+                    self.debut = maintenant;
                 }
                 Ok(Reponse::Erreur(e)) => {
                     self.etat.salve_en_cours = false;
@@ -581,5 +590,49 @@ mod tests {
         let e = q.etat();
         assert!(e.termine);
         assert!(e.echec.unwrap().contains("ne répond pas"));
+    }
+
+    #[test]
+    fn pas_de_repli_apres_une_salve_reussie() {
+        struct Panne(u32);
+        impl TimeSource for Panne {
+            fn query(&mut self) -> Result<NtpSample, CalibError> {
+                self.0 += 1;
+                if self.0 <= 8 {
+                    Ok(NtpSample {
+                        server: "s".into(),
+                        mono_s: mono_now_s(),
+                        offset_s: 0.0,
+                        delay_s: 0.01,
+                    })
+                } else {
+                    Err(CalibError::NoServer)
+                }
+            }
+            fn label(&self) -> String {
+                "panne".into()
+            }
+        }
+        let fab: Fabrique = Box::new(|| {
+            Ok((
+                Box::new(Faux { ok: true }) as Box<dyn TimeSource + Send>,
+                "repli".into(),
+            ))
+        });
+        let p = ParametresNtp {
+            intervalle_s: 0.5,
+            ..params()
+        };
+        let mut q = PiloteNtp::avec_source(p, "m".into(), 44100, Box::new(Panne(0)), Some(fab));
+        let t = mono_now_s();
+        q.cycle_a(t);
+        attendre_salve(&mut q, t);
+        assert!(q.etat().erreur.is_none());
+        q.cycle_a(t + 1.0);
+        attendre_salve(&mut q, t + 1.0);
+        let e = q.etat();
+        assert!(e.avertissement.is_none(), "{e:?}");
+        assert!(e.erreur.is_some());
+        assert_eq!(q.methode, CalibMethod::Ntp);
     }
 }

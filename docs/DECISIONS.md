@@ -120,6 +120,10 @@ Trois défauts relevés par la simulation indépendante sont corrigés :
 - sans aucune réponse de serveur, la session restait « en cours »
   indéfiniment : l'application l'arrête à la durée maximale.
 
+Limite assumée : un pilote audio qui augmente durablement sa latence
+(changement de période WASAPI, périphérique USB ou Bluetooth) décale aussi
+ce minimum ; la session échoue alors sans produire de faux résultat.
+
 L'incertitude annoncée est prudente (environ 1,5 fois l'erreur réelle,
 couverture de 100 % au lieu de 95 %) : on la garde ainsi plutôt que de la
 resserrer sans données réelles.
@@ -135,3 +139,11 @@ au lieu de produire des mesures absurdes (`--cal-ppm 1e9`).
 la fenêtre est relu) ; `--vue NOM` ouvre une vue donnée. Cela sert aux
 débutants (« Ouvrir avec ») et aux captures de `docs/DEMO.md`, faites par
 l'API Windows `PrintWindow` sans dépendance supplémentaire.
+
+## D-17 : repli NTP limité au démarrage
+
+Le repli sur l'horloge système n'est tenté que tant qu'aucune salve NTP
+n'a abouti. Ensuite, une coupure réseau passagère est seulement signalée
+et la salve est réessayée 30 s plus tard : changer de référence en cours
+de route obligerait à repartir de zéro et ferait perdre la mesure déjà
+accumulée.

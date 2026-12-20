@@ -162,7 +162,12 @@ impl App {
             }
             if ui.button("Rapport PDF").clicked() {
                 let chemin = dossier.join(format!("{base}.pdf"));
-                let pos = self.sequence.as_ref().map(|s| s.resultats());
+                // le détail par position n'est joint qu'à la fiche de la montre testée
+                let pos = self
+                    .sequence
+                    .as_ref()
+                    .filter(|_| self.positions_montre == Some(montre.id))
+                    .map(|s| s.resultats());
                 let r = std::fs::create_dir_all(&dossier).and_then(|_| {
                     ecrire_rapport_pdf(&chemin, &montre, &sessions, pos.as_ref(), unix_maintenant())
                 });
