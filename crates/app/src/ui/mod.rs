@@ -331,6 +331,9 @@ impl App {
                         ui.add_space(4.0);
                         ui.label(composants::doux(ui, "Thème").small());
                         let mut theme = self.params.theme;
+                        // marges réduites : avec le padding par défaut (12), le sélecteur
+                        // dépasse la largeur de la barre et élargit tout le bloc du bas
+                        ui.spacing_mut().button_padding.x = 8.0;
                         if composants::segmente(
                             ui,
                             &mut theme,
@@ -396,7 +399,12 @@ impl App {
                     .clone()
                     .unwrap_or_else(|| "aucune source".into());
                 ui.horizontal(|ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(src).strong()).truncate());
+                    // réserve la place des barres de signal (44 px) avant de tronquer le nom
+                    let reste = ui.available_width() - 44.0 - ui.spacing().item_spacing.x;
+                    ui.scope(|ui| {
+                        ui.set_max_width(reste.max(0.0));
+                        ui.add(egui::Label::new(egui::RichText::new(src).strong()).truncate());
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         mesure::barres_signal(ui, self.etat.signal);
                     });
