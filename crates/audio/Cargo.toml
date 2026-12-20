@@ -8,3 +8,4 @@ rust-version.workspace = true
 
 [dependencies]
 tg-core.workspace = true
+cpal.workspace = true
