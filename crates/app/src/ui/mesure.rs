@@ -624,38 +624,22 @@ impl App {
     }
 
     fn bandeau_calibration(&mut self, ui: &mut egui::Ui) {
-        if self.source_fichier
-            || self.params.cal_manuelle_ppm.is_some()
-            || self.etat.source.is_none()
-        {
+        if !self.calibration_a_faire() {
             return;
         }
         let texte = match self.calibration_active() {
-            None => Some(textes::NON_CALIBRE.to_string()),
-            Some(r)
-                if tg_calib::CalibrationStore::needs_recalibration(
-                    r,
-                    unix_maintenant(),
-                    self.params.age_max_calibration_jours,
-                ) =>
-            {
+            None => textes::NON_CALIBRE.to_string(),
+            Some(r) => {
                 let jours = (unix_maintenant() - r.date_unix) as f64 / 86400.0;
-                Some(format!(
-                    "{} {} jours.",
-                    textes::CALIBRATION_ANCIENNE,
-                    fr(jours, 0)
-                ))
+                format!("{} {} jours.", textes::CALIBRATION_ANCIENNE, fr(jours, 0))
             }
-            Some(_) => None,
         };
-        if let Some(t) = texte {
-            ui.horizontal_wrapped(|ui| {
-                ui.colored_label(pal(ui).orange, t);
-                if ui.button(textes::CALIBRER).clicked() {
-                    self.vue = super::Vue::Calibration;
-                }
-            });
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(pal(ui).orange, texte);
+            if ui.button(textes::CALIBRER).clicked() {
+                self.vue = super::Vue::Calibration;
+            }
+        });
     }
 
     fn enregistrer_mesure(&mut self, ui: &mut egui::Ui) {

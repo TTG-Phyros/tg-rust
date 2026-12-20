@@ -87,8 +87,12 @@ pub enum Commande {
     EffacerBande,
     /// Commence (`Some`) ou termine (`None`) l'enregistrement WAV.
     Enregistrer(Option<PathBuf>),
-    /// Lance une calibration NTP sur la source micro courante.
+    /// Lance une calibration NTP sur la source micro courante (reprend celle
+    /// en veille si elle a les mêmes paramètres).
     DemarrerNtp(crate::ntp::ParametresNtp),
+    /// Lance, sans l'afficher, une calibration NTP en veille sur la source
+    /// micro courante, pour que [`Commande::DemarrerNtp`] parte avec de l'avance.
+    PreparerNtp(crate::ntp::ParametresNtp),
     /// Arrête la calibration NTP.
     ArreterNtp,
     /// Termine le thread.
@@ -476,7 +480,7 @@ fn finir_enregistrement(e: &mut Option<(WavRecorder, PathBuf)>) -> Option<String
 /// Arrête la calibration NTP en cours ; renvoie son dernier état, marqué
 /// interrompu, pour que l'interface explique pourquoi elle a disparu.
 fn interrompre_ntp(ntp: &mut Option<PiloteNtp>) -> Option<EtatNtp> {
-    let n = ntp.take()?;
+    let n = ntp.take().filter(|n| !n.veille)?;
     let mut e = n.etat();
     if !e.termine {
         e.termine = true;
@@ -559,15 +563,22 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
                     if let (Some(Entree::Micro(c)), Some(t)) =
                         (entree.as_ref(), traitement.as_ref())
                     {
-                        ntp = Some(PiloteNtp::demarrer(
-                            p,
-                            c.device_name().to_string(),
-                            t.etat().frequence,
-                        ));
+                        let (nom, f) = (c.device_name(), t.etat().frequence);
+                        if !ntp.as_mut().is_some_and(|n| n.reprendre(&p, nom, f)) {
+                            ntp = Some(PiloteNtp::demarrer(p, nom.to_string(), f));
+                        }
                     } else {
                         erreur = Some(
                             "La calibration NTP demande un micro ouvert (pas un fichier).".into(),
                         );
+                    }
+                }
+                Ok(Commande::PreparerNtp(p)) => {
+                    if let (Some(Entree::Micro(c)), Some(t), None) =
+                        (entree.as_ref(), traitement.as_ref(), ntp.as_ref())
+                    {
+                        let nom = c.device_name().to_string();
+                        ntp = Some(PiloteNtp::preparer(p, nom, t.etat().frequence));
                     }
                 }
                 Ok(Commande::ArreterNtp) => {
@@ -613,10 +624,17 @@ fn boucle(rx: Receiver<Commande>, partage: Arc<Mutex<Etat>>, reveil: Box<dyn Fn(
                 }
             }
             t.cycle(&reglages, mode, dt);
-            if let Some(n) = ntp.as_mut() {
+            if let Some(n) = ntp.as_mut().filter(|n| !n.veille) {
                 n.cycle();
                 t.etat_mut().ntp = Some(n.etat());
                 ntp_precedent = None;
+            } else if let Some(n) = ntp.as_mut() {
+                n.cycle();
+                if n.etat().termine {
+                    // échec en veille (perte d'échantillons, saut d'horloge…) : on repart
+                    *n = n.relancer();
+                }
+                t.etat_mut().ntp = ntp_precedent.clone();
             } else {
                 t.etat_mut().ntp = ntp_precedent.clone();
             }

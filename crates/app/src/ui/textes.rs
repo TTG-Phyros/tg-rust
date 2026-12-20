@@ -53,7 +53,7 @@ pub const CALIBRER: &str = "Calibrer";
 pub const CALIBRE_AVEC: &str = "Carte son calibrée";
 
 pub const NTP_TITRE: &str = "Calibration par Internet (NTP) — aucun appareil nécessaire";
-pub const NTP_EXPLICATION: &str = "Le nombre d'échantillons reçus de la carte son est comparé, pendant une heure environ, à l'heure exacte donnée par des serveurs de temps. La carte son doit rester ouverte et l'ordinateur allumé ; vous pouvez continuer à l'utiliser normalement.";
+pub const NTP_EXPLICATION: &str = "Le nombre d'échantillons reçus de la carte son est comparé, pendant une heure environ, à l'heure exacte donnée par des serveurs de temps. Si le micro n'est pas calibré, ou l'est depuis trop longtemps, la mesure commence en silence dès son ouverture : si vous avez déjà mesuré des montres un moment, elle est en partie faite. La carte son doit rester ouverte et l'ordinateur allumé ; vous pouvez continuer à l'utiliser normalement.";
 pub const NTP_TEMPERATURE: &str = "Conseil : le quartz de la carte son dérive avec la température. Calibrez de préférence l'ordinateur déjà chaud (allumé depuis une demi-heure), dans les conditions où vous mesurerez vos montres.";
 pub const NTP_LANCER: &str = "Lancer la calibration NTP";
 pub const NTP_ARRETER: &str = "Arrêter la calibration";

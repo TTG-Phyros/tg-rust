@@ -6,6 +6,11 @@
 //! répond à la première salve, on se replie sur l'horloge système, mais
 //! seulement si l'OS la déclare synchronisée, avec un avertissement.
 //!
+//! Le moteur lance une calibration *en veille* dès l'ouverture du micro :
+//! elle mesure sans s'afficher ni s'arrêter à la cible. Quand l'utilisateur
+//! demande la calibration, elle est reprise avec l'avance accumulée
+//! ([`PiloteNtp::reprendre`]).
+//!
 //! ```
 //! use tg_app::ntp::ParametresNtp;
 //! let p = ParametresNtp::default();
@@ -147,6 +152,9 @@ pub struct PiloteNtp {
     duree_max_s: f64,
     etat: EtatNtp,
     unix_now: fn() -> i64,
+    params: ParametresNtp,
+    /// Calibration de fond : ni affichée, ni arrêtée à la convergence.
+    pub veille: bool,
 }
 
 impl std::fmt::Debug for PiloteNtp {
@@ -177,6 +185,37 @@ impl PiloteNtp {
         )
     }
 
+    /// Comme [`PiloteNtp::demarrer`], mais en veille.
+    pub fn preparer(p: ParametresNtp, peripherique: String, frequence: u32) -> Self {
+        let mut n = Self::demarrer(p, peripherique, frequence);
+        n.veille = true;
+        n
+    }
+
+    /// Nouvelle calibration en veille, avec les mêmes paramètres.
+    pub fn relancer(&self) -> Self {
+        Self::preparer(
+            self.params.clone(),
+            self.peripherique.clone(),
+            self.frequence,
+        )
+    }
+
+    /// Sort de veille une calibration lancée avec les mêmes paramètres, pour
+    /// le même périphérique et la même fréquence. Faux si elle ne convient pas
+    /// (paramètres différents, déjà terminée) : il faut alors en démarrer une.
+    pub fn reprendre(&mut self, p: &ParametresNtp, peripherique: &str, frequence: u32) -> bool {
+        let ok = self.veille
+            && !self.etat.termine
+            && self.params == *p
+            && self.peripherique == peripherique
+            && self.frequence == frequence;
+        if ok {
+            self.veille = false;
+        }
+        ok
+    }
+
     /// Démarre avec une source de temps fournie (tests, faux serveur) et
     /// un éventuel repli.
     pub fn avec_source(
@@ -186,6 +225,7 @@ impl PiloteNtp {
         source: Box<dyn TimeSource + Send>,
         repli: Option<Fabrique>,
     ) -> Self {
+        let params = p.clone();
         let cfg = NtpCalibConfig {
             nominal_rate: frequence,
             target_s_per_day: p.cible_s_j,
@@ -218,6 +258,8 @@ impl PiloteNtp {
                 ..EtatNtp::default()
             },
             unix_now: unix_maintenant,
+            params,
+            veille: false,
         }
     }
 
@@ -314,6 +356,8 @@ impl PiloteNtp {
         }
         match self.session.state() {
             SessionState::Running => {}
+            // en veille, on continue d'affiner jusqu'à la reprise
+            SessionState::Converged if self.veille => {}
             SessionState::Converged => {
                 self.etat.termine = true;
                 self.etat.resultat = self.etat.estimation.as_ref().map(|e| CalibrationRecord {
@@ -573,6 +617,69 @@ mod tests {
         assert!((r.ppm - 37.0).abs() <= r.uncertainty_ppm.max(0.5), "{r:?}");
         assert_eq!(r.date_unix, 1_700_000_000);
         assert!(resume(&e.estimation.unwrap()).contains("ppm"));
+    }
+
+    #[test]
+    fn veille_continue_apres_convergence_puis_reprise_immediate() {
+        let mut p = PiloteNtp::avec_source(
+            params(),
+            "m".into(),
+            44100,
+            Box::new(Faux { ok: true }),
+            None,
+        );
+        p.veille = true;
+        p.demande = None;
+        for k in 0..=3600 {
+            let t = k as f64;
+            let frames = (t * 44100.0 * (1.0 + 37e-6)) as u64;
+            p.session.on_audio(&[AudioStamp {
+                frames_total: frames,
+                mono_s: t,
+            }]);
+            if k % 300 == 0 {
+                p.session.on_ntp(NtpSample {
+                    server: "sim".into(),
+                    mono_s: t,
+                    offset_s: 0.0,
+                    delay_s: 0.01,
+                });
+            }
+        }
+        p.cycle_a(3600.0);
+        assert_eq!(p.session.state(), SessionState::Converged);
+        assert!(!p.etat().termine, "la veille ne s'arrête pas à la cible");
+        let autres = ParametresNtp {
+            cible_s_j: 1.0,
+            ..params()
+        };
+        assert!(!p.reprendre(&autres, "m", 44100));
+        assert!(!p.reprendre(&params(), "autre micro", 44100));
+        assert!(p.reprendre(&params(), "m", 44100));
+        assert!(!p.veille);
+        p.cycle_a(3600.0);
+        let r = p.etat().resultat.expect("résultat dès la reprise");
+        assert!((r.ppm - 37.0).abs() <= r.uncertainty_ppm.max(0.5), "{r:?}");
+        assert!(!p.reprendre(&params(), "m", 44100), "déjà terminée");
+    }
+
+    #[test]
+    fn veille_invalide_relancee_a_neuf() {
+        let mut p = PiloteNtp::avec_source(
+            params(),
+            "m".into(),
+            44100,
+            Box::new(Faux { ok: true }),
+            None,
+        );
+        p.veille = true;
+        p.probleme("perte de 80 ms");
+        p.cycle_a(mono_now_s());
+        assert!(p.etat().termine);
+        let q = p.relancer();
+        assert!(q.veille);
+        assert!(!q.etat().termine);
+        assert_eq!(q.params, p.params);
     }
 
     #[test]

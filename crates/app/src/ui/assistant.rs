@@ -6,7 +6,6 @@ use super::mesure::{barres_signal, fr};
 use super::{textes, App, Vue};
 use crate::assistant::{Assistant, Contexte, Etape, CONSEILS_PLACEMENT};
 use crate::moteur::Commande;
-use crate::ntp::ParametresNtp;
 use eframe::egui::{self, RichText};
 use tg_core::bph::PRESET_BPH;
 
@@ -40,12 +39,8 @@ impl App {
         self.enregistrer_params();
         if a.lancer_calibration {
             self.vue = Vue::Calibration;
-            self.moteur.envoyer(Commande::DemarrerNtp(ParametresNtp {
-                serveurs: self.params.serveurs_ntp.clone(),
-                cible_s_j: self.params.cible_ntp_s_j,
-                intervalle_s: self.params.intervalle_salves_s,
-                duree_max_s: self.params.duree_max_ntp_s,
-            }));
+            self.moteur
+                .envoyer(Commande::DemarrerNtp(self.params_ntp()));
         } else {
             self.vue = Vue::Mesure;
         }

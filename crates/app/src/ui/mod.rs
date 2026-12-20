@@ -17,6 +17,7 @@ use crate::logique::diagnostic::{Seuils, Stabilite};
 use crate::logique::historique::Historique;
 use crate::logique::positions::Sequence;
 use crate::moteur::{Commande, Etat, Mode, Moteur, Source};
+use crate::ntp::ParametresNtp;
 use crate::parametres::{Chemins, Parametres, Theme};
 use eframe::egui;
 use tg_audio::{list_input_devices, CaptureConfig, DeviceInfo};
@@ -88,6 +89,8 @@ pub struct App {
     positions_montre: Option<i64>,
     nouvelle_montre: (String, String),
     reglages_envoyes: Option<tg_core::results::Settings>,
+    /// Micro et fréquence pour lesquels la calibration en veille a été demandée.
+    veille_ntp: Option<(String, u32)>,
     ntp_enregistre: Option<i64>,
     /// Logo affiché en tête de la barre latérale.
     logo: Option<egui::TextureHandle>,
@@ -176,6 +179,7 @@ impl App {
             positions_montre: None,
             nouvelle_montre: (String::new(), String::new()),
             reglages_envoyes: None,
+            veille_ntp: None,
             ntp_enregistre: None,
             logo: logo().map(|i| {
                 let image = egui::ColorImage::from_rgba_unmultiplied(
@@ -217,10 +221,22 @@ impl App {
                 device: self.params.peripherique.clone(),
                 sample_rate: self.params.frequence,
             })));
+        self.veille_ntp = None;
+    }
+
+    /// Paramètres de calibration NTP tirés des paramètres de l'appli.
+    pub(crate) fn params_ntp(&self) -> ParametresNtp {
+        ParametresNtp {
+            serveurs: self.params.serveurs_ntp.clone(),
+            cible_s_j: self.params.cible_ntp_s_j,
+            intervalle_s: self.params.intervalle_salves_s,
+            duree_max_s: self.params.duree_max_ntp_s,
+        }
     }
 
     fn relire(&mut self, chemin: std::path::PathBuf) {
         self.source_fichier = true;
+        self.veille_ntp = None;
         self.reinitialiser_stabilite();
         self.moteur.envoyer(Commande::Demarrer(Source::Fichier {
             chemin,
@@ -236,6 +252,32 @@ impl App {
         }
         let nom = self.etat.source.as_deref()?;
         self.store.get(nom, self.etat.frequence)
+    }
+
+    /// Vrai si le micro ouvert n'a pas de calibration valable (absente ou
+    /// trop ancienne) et qu'aucune correction manuelle ne la remplace.
+    fn calibration_a_faire(&self) -> bool {
+        !self.source_fichier
+            && self.params.cal_manuelle_ppm.is_none()
+            && self.etat.source.is_some()
+            && self.calibration_active().is_none_or(|r| {
+                tg_calib::CalibrationStore::needs_recalibration(
+                    r,
+                    unix_maintenant(),
+                    self.params.age_max_calibration_jours,
+                )
+            })
+    }
+
+    /// Lance la calibration en veille une fois par micro ouvert, seulement
+    /// s'il faut calibrer.
+    fn preparer_ntp(&mut self) {
+        let cle = self.etat.source.clone().map(|s| (s, self.etat.frequence));
+        if self.calibration_a_faire() && self.veille_ntp != cle {
+            self.moteur
+                .envoyer(Commande::PreparerNtp(self.params_ntp()));
+            self.veille_ntp = cle;
+        }
     }
 
     fn reglages(&self) -> tg_core::results::Settings {
@@ -432,6 +474,7 @@ impl eframe::App for App {
             self.reglages_envoyes = Some(r);
         }
         self.moteur.envoyer(Commande::Mode(self.mode));
+        self.preparer_ntp();
         self.suivre_stabilite();
         self.suivre_positions();
         self.suivre_ntp();

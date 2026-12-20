@@ -137,7 +137,11 @@ aucun appareil**.
 3. La progression, l'erreur estimée (en ppm et en s/j) et son incertitude
    à 95 % s'affichent en continu. La calibration s'arrête d'elle-même
    quand l'incertitude passe sous la cible (0,3 s/j par défaut), en
-   général en 45 à 60 minutes.
+   général en 45 à 60 minutes. Si le micro n'a pas de calibration
+   valable (absente ou plus vieille que l'âge maximal), la mesure
+   commence en fait, sans s'afficher, dès son ouverture : après une heure
+   passée à mesurer des montres, le résultat est souvent disponible au
+   clic.
 4. Le résultat est enregistré pour ce couple micro + fréquence, avec sa
    date et son incertitude. Il est ensuite appliqué automatiquement. Une
    recalibration est proposée au bout de 30 jours.

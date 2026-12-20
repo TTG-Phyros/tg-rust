@@ -6,7 +6,7 @@ use super::composants::pal;
 use super::mesure::{barres_signal, fr};
 use super::{textes, unix_maintenant, App};
 use crate::moteur::{Commande, Mode};
-use crate::ntp::{resume, ParametresNtp};
+use crate::ntp::resume;
 use eframe::egui::{self, RichText};
 use tg_calib::quartz::QuartzState;
 use tg_calib::CalibMethod;
@@ -51,12 +51,8 @@ impl App {
                 .add_enabled(micro, egui::Button::new(textes::NTP_LANCER))
                 .clicked()
             {
-                self.moteur.envoyer(Commande::DemarrerNtp(ParametresNtp {
-                    serveurs: self.params.serveurs_ntp.clone(),
-                    cible_s_j: self.params.cible_ntp_s_j,
-                    intervalle_s: self.params.intervalle_salves_s,
-                    duree_max_s: self.params.duree_max_ntp_s,
-                }));
+                self.moteur
+                    .envoyer(Commande::DemarrerNtp(self.params_ntp()));
             }
             if !micro {
                 ui.label(textes::NTP_MICRO_REQUIS);
