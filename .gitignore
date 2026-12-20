@@ -49,3 +49,8 @@ Makefile.in
 # build directories
 /deb
 /msi
+
+# Portage Rust
+!.github
+/target/
+target/
