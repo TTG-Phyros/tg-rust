@@ -28,6 +28,18 @@ pub mod error;
 pub mod level;
 pub mod timing;
 
+/// Verrou des tests qui interrogent le vrai pilote audio, pour qu'ils ne
+/// l'énumèrent pas depuis plusieurs threads à la fois : un plantage
+/// (violation d'accès) a été observé ainsi sur une machine de CI Windows
+/// sans carte son.
+#[cfg(test)]
+pub(crate) fn verrou_pilote() -> std::sync::MutexGuard<'static, ()> {
+    static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    VERROU
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub use capture::{Capture, CaptureConfig, CaptureData};
 pub use devices::{default_input_device_name, list_input_devices, DeviceInfo};
 pub use error::AudioError;

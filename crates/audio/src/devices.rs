@@ -117,6 +117,7 @@ mod tests {
 
     #[test]
     fn liste_sans_echouer() {
+        let _v = crate::verrou_pilote();
         // préparation / action : peut ne rien trouver (machine sans carte son)
         let liste = list_input_devices();
         let defaut = default_input_device_name();
@@ -135,6 +136,7 @@ mod tests {
 
     #[test]
     fn nom_inexistant() {
+        let _v = crate::verrou_pilote();
         // préparation / action
         let r = find_input_device(Some("périphérique qui n'existe pas ×42"));
         // assertion
