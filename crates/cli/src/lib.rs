@@ -148,6 +148,31 @@ pub fn analyze_samples(
     if !(options.step_s > 0.0 && options.step_s.is_finite()) {
         return Err(CliError::Option(format!("pas de {} s", options.step_s)));
     }
+    let st = &options.settings;
+    if let Some(b) = st.bph.filter(|&b| !tg_core::bph::is_valid_bph(b)) {
+        return Err(CliError::Option(format!(
+            "cadence de {b} bph hors plage ({} à {})",
+            tg_core::bph::MIN_BPH,
+            tg_core::bph::MAX_BPH
+        )));
+    }
+    let (la_min, la_max) = (
+        tg_core::results::MIN_LIFT_ANGLE,
+        tg_core::results::MAX_LIFT_ANGLE,
+    );
+    if !(st.lift_angle_deg >= la_min && st.lift_angle_deg <= la_max) {
+        return Err(CliError::Option(format!(
+            "angle de levée de {}° hors plage ({la_min} à {la_max}°)",
+            st.lift_angle_deg
+        )));
+    }
+    let cal_max = tg_core::results::MAX_CAL_PPM;
+    if st.cal_ppm.is_nan() || st.cal_ppm.abs() > cal_max {
+        return Err(CliError::Option(format!(
+            "correction de {} ppm hors plage (±{cal_max} ppm)",
+            st.cal_ppm
+        )));
+    }
     let light = options.settings.light;
     let rate = if light { sample_rate / 2 } else { sample_rate };
     let mut analyzer = Analyzer::new(rate, light)?;
@@ -309,5 +334,37 @@ mod tests {
         assert!(e.to_string().contains("vide"));
         let e: CliError = tg_core::synth::SynthError("bph").into();
         assert!(e.to_string().contains("bph"));
+    }
+
+    #[test]
+    fn options_hors_plage_refusees() {
+        let sig = vec![0.0f32; 44100];
+        for st in [
+            Settings {
+                bph: Some(5),
+                ..Settings::default()
+            },
+            Settings {
+                lift_angle_deg: 0.0,
+                ..Settings::default()
+            },
+            Settings {
+                lift_angle_deg: f64::NAN,
+                ..Settings::default()
+            },
+            Settings {
+                cal_ppm: 1e9,
+                ..Settings::default()
+            },
+        ] {
+            let o = AnalyzeOptions {
+                settings: st,
+                step_s: 0.5,
+            };
+            assert!(
+                matches!(analyze_samples(&sig, 44100, &o), Err(CliError::Option(_))),
+                "{st:?}"
+            );
+        }
     }
 }
