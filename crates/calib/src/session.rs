@@ -52,7 +52,7 @@ pub const MAX_PLAUSIBLE_PPM: f64 = 2000.0;
 /// Nombre minimal de salves NTP pour une estimation et pour converger.
 pub const MIN_BURSTS: usize = 3;
 /// Seuil plancher de détection d'un saut d'horloge, en s.
-pub const JUMP_FLOOR_S: f64 = 0.05;
+pub const JUMP_FLOOR_S: f64 = 0.02;
 /// Seuil de détection d'un saut d'horloge, en écarts-types des résidus NTP.
 pub const JUMP_SIGMAS: f64 = 5.0;
 /// Dérive maximale admise de l'horloge monotone entre deux salves quand la
@@ -65,6 +65,12 @@ const AUDIO_DECIMATION_S: f64 = 1.0;
 /// Nombre maximal de points audio conservés (au-delà, un sur deux est
 /// éliminé et l'intervalle doublé).
 const MAX_AUDIO_POINTS: usize = 8192;
+/// Durée des fenêtres sur lesquelles on prend le retard minimal des
+/// callbacks audio, en s.
+pub const AUDIO_FLOOR_WINDOW_S: f64 = 10.0;
+/// Saut du retard minimal des callbacks (deuxième différence entre
+/// fenêtres) au-delà duquel on conclut à une perte d'échantillons, en s.
+pub const AUDIO_STEP_S: f64 = 0.01;
 
 /// Horodatage d'un bloc audio : trames reçues depuis le démarrage de la
 /// capture, et instant monotone (s) du callback qui les a livrées.
@@ -148,6 +154,10 @@ pub struct NtpCalibration {
     decim_s: f64,
     ntp: Vec<NtpSample>,
     invalid: Option<String>,
+    /// Début de la fenêtre courante et retard minimal observé dedans.
+    floor_window: Option<(f64, f64)>,
+    /// Retards minimaux des dernières fenêtres closes (au plus 3).
+    floors: Vec<f64>,
 }
 
 impl NtpCalibration {
@@ -173,6 +183,8 @@ impl NtpCalibration {
             decim_s: AUDIO_DECIMATION_S,
             ntp: Vec::new(),
             invalid: invalid.map(str::to_string),
+            floor_window: None,
+            floors: Vec::new(),
         }
     }
 
@@ -208,6 +220,9 @@ impl NtpCalibration {
             }
             let first = *self.first.get_or_insert(*s);
             self.last = Some(*s);
+            if let Some(reason) = self.audio_step(s, first) {
+                return self.fail(reason);
+            }
             if self
                 .audio_t
                 .last()
@@ -233,8 +248,39 @@ impl NtpCalibration {
         }
     }
 
+    /// Suit le retard minimal des callbacks (temps monotone moins temps
+    /// audio nominal) par fenêtres de [`AUDIO_FLOOR_WINDOW_S`]. Un callback
+    /// en retard ne relève que quelques points, pas le minimum d'une
+    /// fenêtre ; une perte d'échantillons, elle, le décale durablement. La
+    /// deuxième différence des minima élimine la dérive de la carte.
+    fn audio_step(&mut self, s: &AudioStamp, first: AudioStamp) -> Option<String> {
+        let lag = (s.mono_s - first.mono_s)
+            - (s.frames_total - first.frames_total) as f64 / self.cfg.nominal_rate as f64;
+        let (start, min) = self.floor_window.get_or_insert((s.mono_s, lag));
+        if s.mono_s - *start < AUDIO_FLOOR_WINDOW_S {
+            *min = min.min(lag);
+            return None;
+        }
+        let closed = *min;
+        self.floor_window = Some((s.mono_s, lag));
+        self.floors.push(closed);
+        if self.floors.len() > 3 {
+            self.floors.remove(0);
+        }
+        if let [a, b, c] = self.floors[..] {
+            let step = (c - b) - (b - a);
+            if step.abs() > AUDIO_STEP_S {
+                return Some(format!(
+                    "perte d'échantillons audio d'environ {:.0} ms détectée dans les horodatages",
+                    step.abs() * 1000.0
+                ));
+            }
+        }
+        None
+    }
+
     /// Ajoute la meilleure mesure d'une salve NTP. Un écart qui s'éloigne de
-    /// la tendance de plus de `max(5σ, 50 ms) + délai/2` est un saut
+    /// la tendance de plus de `max(5σ, 20 ms) + délai/2` est un saut
     /// d'horloge : la session devient invalide.
     pub fn on_ntp(&mut self, s: NtpSample) {
         if self.invalid.is_some() {
@@ -606,5 +652,56 @@ mod tests {
         assert!(cal.decim_s > AUDIO_DECIMATION_S);
         let e = cal.estimate().unwrap();
         assert!((e.ppm - 12.0).abs() < 0.5, "{e:?}");
+    }
+
+    /// Horodatages de blocs de 10 ms à 48 kHz : retard des callbacks
+    /// pseudo-aléatoire (quelques gros retards), temps monotone croissant,
+    /// `perte` secondes de son perdues au bloc 10 000 (le temps avance sans
+    /// que les trames arrivent).
+    fn blocs(retard_max: f64, derive: f64, perte: f64) -> Vec<AudioStamp> {
+        let mut frames = 0u64;
+        let mut v: Vec<AudioStamp> = Vec::new();
+        for k in 1..20000u64 {
+            frames += 480;
+            let decalage = if k >= 10000 { perte } else { 0.0 };
+            let retard = 0.002 + retard_max * (((k * 7919) % 97) as f64 / 96.0).powi(8);
+            let prec = v.last().map_or(0.0, |p| p.mono_s);
+            let mono = (k as f64 * 0.01 * (1.0 + derive) + retard + decalage).max(prec);
+            v.push(AudioStamp {
+                frames_total: frames,
+                mono_s: mono,
+            });
+        }
+        v
+    }
+
+    #[test]
+    fn perte_audio_non_signalee_detectee() {
+        // préparation : 40 ms perdues à 100 s
+        let mut c = NtpCalibration::new(NtpCalibConfig {
+            nominal_rate: 48000,
+            ..NtpCalibConfig::default()
+        });
+        // action
+        c.on_audio(&blocs(0.03, 0.0, 0.04));
+        // assertion
+        assert!(
+            matches!(c.state(), SessionState::Invalid(r) if r.contains("perte")),
+            "{:?}",
+            c.state()
+        );
+    }
+
+    #[test]
+    fn callbacks_en_retard_sans_perte_acceptes() {
+        // préparation : retards jusqu'à 50 ms, carte à +300 ppm, aucune perte
+        let mut c = NtpCalibration::new(NtpCalibConfig {
+            nominal_rate: 48000,
+            ..NtpCalibConfig::default()
+        });
+        // action
+        c.on_audio(&blocs(0.05, 300e-6, 0.0));
+        // assertion
+        assert_eq!(c.state(), SessionState::Running);
     }
 }
