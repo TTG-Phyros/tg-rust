@@ -1,0 +1,93 @@
+# Décisions et hypothèses
+
+Chaque entrée donne la décision, sa raison et, si besoin, l'écart avec tg.
+
+## D-01 : dépôt et licence
+
+Le code de tg est rangé tel quel dans `legacy/` (commit `chore` dédié). Le
+portage est sous GPL-2.0-only, comme tg (« GNU GPL license version 2 », sans
+« or later »). Chaque fichier Rust porte l'en-tête SPDX `GPL-2.0-only`.
+
+## D-02 : fidélité de l'algorithme
+
+Le traitement du signal de `algo.c` est porté ligne à ligne (mêmes constantes,
+mêmes seuils, mêmes arrondis), y compris des particularités comme
+`mean_less_two_greatest`, qui initialise le second maximum à `FLT_MIN`.
+Les seules différences concernent la sûreté : là où le C lirait hors d'un
+tableau (indices négatifs ou trop grands), la fonction Rust renvoie un échec au
+lieu de lire de la mémoire au hasard.
+
+## D-03 : calibration exprimée en ppm
+
+tg stocke la calibration en dixièmes de s/j (`cal`, entier dans [−1000, 1000]).
+Le portage la stocke en **ppm** (f64), unité naturelle de l'erreur d'une carte
+son : `sr_effective = sr_nominale·(1 + ppm·10⁻⁶)`. C'est exactement la formule
+de tg avec `ppm = cal/0,864`. Conversions : 1 ppm = 0,0864 s/j. La plage
+acceptée reste ±100 s/j (±1157 ppm).
+
+## D-04 : fréquence d'échantillonnage libre
+
+tg impose 44 100 Hz. Sous WASAPI en mode partagé, la fréquence imposée est
+souvent 48 000 Hz. Le portage accepte la fréquence native du périphérique
+(choisie dans les paramètres, 44 100 Hz par défaut si disponible) ; les
+fenêtres restent de 2, 4, 8 et 16 s.
+
+## D-05 : choix du micro
+
+tg n'utilise que l'entrée par défaut. Le portage permet de choisir le
+périphérique d'entrée et la fréquence dans les paramètres ; le choix est
+sauvegardé.
+
+## D-06 : mélange des canaux
+
+Comme tg : en stéréo, l'échantillon mono est la somme des deux premiers canaux.
+
+## D-07 : limite des 12 000 et 14 400 bph
+
+tg rejette toute période (2 battements) ≥ sr/2 échantillons, soit ≥ 0,5 s.
+12 000 bph n'est donc jamais mesurable, et 14 400 bph seulement si la montre
+avance. Le portage reproduit ce comportement (parité, et les tampons sont
+dimensionnés en conséquence) et le documente dans les limites connues.
+
+## D-08 : bug de facteur 10 à l'initialisation de `cal`
+
+interface.c l.940 initialise `cal` en s/j au lieu de dixièmes de s/j. Non
+reproduit : sans calibration sauvegardée, la correction vaut 0 ppm.
+
+## D-09 : format `.tgj` non repris
+
+Les instantanés `.tgj` de tg ne sont pas relus. Leur rôle est repris par
+l'enregistrement WAV (fonction E, qui permet de tout ré-analyser) et par
+l'historique SQLite. Les instantanés de l'interface existent toujours en
+mémoire (bouton « Figer »).
+
+## D-10 : cadence d'analyse
+
+Comme tg : une analyse toutes les 100 ms au plus en mesure, une par seconde en
+calibration quartz. En ligne de commande, l'analyse d'un WAV rejoue le
+fichier par blocs (0,5 s par défaut, réglable avec `--pas`) : la mesure
+finale ne dépend pas de la cadence, seule la bande papier en a besoin, et un
+pas de 0,5 s divise le temps de calcul par 5.
+
+## D-11 : repliement de la forme d'onde sur la période exacte
+
+`compute_waveform()` de tg replie le signal tous les `ceil(period)`
+échantillons, alors que la période réelle n'est presque jamais entière.
+Sur une fenêtre de 16 s, l'erreur s'accumule (jusqu'à un échantillon par
+période, soit plus d'une milliseconde sur 60 périodes) et étale les
+battements : l'amplitude mesurée varie alors de 8° à 10° selon la partie
+fractionnaire de la période (constaté sur le générateur : 292° pour 300°
+injectés à 28 800 bph et −25 s/j). Le portage replie sur la période exacte
+(`round(k + j·period)`), comme `compute_phase()` le fait déjà. La marche
+n'est pas affectée ; l'amplitude et le beat error sont plus justes
+(écart ≤ 2,5° sur la grille de parité). C'est la seule différence de calcul
+volontaire avec tg.
+
+## D-12 : générateur synthétique
+
+Chaque battement est modélisé par deux clics (sinusoïdes amorties à 6 kHz,
+constante de temps 0,25 ms) : le déverrouillage (40 % de l'intensité), puis
+le choc principal, après la durée d'impulsion `P·asin(LA/(2A))/π`. C'est la
+relation exacte qu'inverse tg ; le générateur vérifie donc la chaîne de
+mesure, pas la physique d'un échappement réel. Le bruit est blanc et
+gaussien, à graine fixée.

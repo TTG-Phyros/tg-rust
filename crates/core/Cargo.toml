@@ -1,0 +1,12 @@
+[package]
+name = "tg-core"
+description = "Cœur de traitement du signal du timegrapher (portage de tg)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+realfft.workspace = true
+hound.workspace = true
