@@ -186,9 +186,14 @@ fn choose_config(
 
 /// Écart `t − origin` en s (négatif si `t` précède `origin`).
 fn stream_secs(t: &StreamInstant, origin: &StreamInstant) -> f64 {
-    match t.duration_since(origin) {
+    signed_secs(t.duration_since(origin), origin.duration_since(t))
+}
+
+/// Écart signé à partir des deux durées possibles (une seule est définie).
+fn signed_secs(forward: Option<std::time::Duration>, backward: Option<std::time::Duration>) -> f64 {
+    match forward {
         Some(d) => d.as_secs_f64(),
-        None => origin.duration_since(t).map_or(0.0, |d| -d.as_secs_f64()),
+        None => backward.map_or(0.0, |d| -d.as_secs_f64()),
     }
 }
 
@@ -568,5 +573,16 @@ mod tests {
             .windows(2)
             .all(|w| w[0].frames_total <= w[1].frames_total));
         assert!(cap.drain().samples.len() < data.samples.len());
+    }
+
+    #[test]
+    fn ecart_signe_dans_les_deux_sens() {
+        // Arrange
+        use std::time::Duration;
+        let d = Duration::from_millis(2500);
+        // Act / Assert
+        assert!((signed_secs(Some(d), None) - 2.5).abs() < 1e-9);
+        assert!((signed_secs(None, Some(d)) + 2.5).abs() < 1e-9);
+        assert_eq!(signed_secs(None, None), 0.0);
     }
 }
