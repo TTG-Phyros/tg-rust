@@ -1,10 +1,16 @@
 [package]
 name = "tg-cli"
+description = "Timegrapher en ligne de commande : analyse de WAV, synthèse, calibration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "tg-cli"
+path = "src/main.rs"
+
 [dependencies]
 tg-core.workspace = true
+clap.workspace = true
