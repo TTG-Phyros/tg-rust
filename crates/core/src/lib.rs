@@ -28,6 +28,7 @@
 
 pub mod analyzer;
 pub mod bph;
+pub mod clock;
 pub mod dsp;
 pub mod filter;
 pub mod quartz;
