@@ -1,14 +1,177 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Vue « Mes montres » : fiches, historique, graphe, exports CSV et PDF.
+//! Vue « Mes montres » : fiches, historique, graphe, exports CSV, PDF et image.
 
+use super::composants::{bouton_principal, doux, pal};
 use super::mesure::fr;
 use super::{textes, unix_maintenant, App};
 use crate::logique::export::{date_texte, ecrire_csv, ecrire_rapport_pdf};
-use crate::logique::historique::{Mode as ModeSession, Montre};
+use crate::logique::historique::{Mode as ModeSession, Montre, Session};
+use crate::logique::positions::Position;
 use eframe::egui::{self, RichText};
+use eframe::icon_data::IconDataExt as _;
 use egui_plot::{Line, Plot, PlotPoints, Points};
 
+/// Nom de fichier tiré du nom de la montre.
+fn nom_fichier(montre: &Montre) -> String {
+    montre
+        .nom
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
+/// PNG de la partie `zone` (en points) d'une capture de la fenêtre.
+fn png_zone(capture: &egui::ColorImage, zone: egui::Rect, ppp: f32) -> Result<Vec<u8>, String> {
+    let taille = egui::vec2(capture.width() as f32, capture.height() as f32) / ppp;
+    let fenetre = egui::Rect::from_min_size(egui::Pos2::ZERO, taille);
+    let image = capture.region(&zone.intersect(fenetre), Some(ppp));
+    egui::IconData {
+        rgba: image.as_raw().to_vec(),
+        width: image.width() as u32,
+        height: image.height() as u32,
+    }
+    .to_png_bytes()
+}
+
+/// Résultat d'une mesure, présenté pour un lecteur extérieur (annonce, forum).
+fn fiche_mesure(ui: &mut egui::Ui, montre: &Montre, s: &Session) {
+    ui.label(
+        RichText::new(&montre.nom)
+            .size(26.0)
+            .strong()
+            .color(pal(ui).texte),
+    );
+    if let Some(c) = &montre.calibre {
+        ui.label(doux(ui, format!("Calibre {c}")).size(16.0));
+    }
+    ui.add_space(12.0);
+    let absent = || textes::PAS_DE_MESURE.to_string();
+    let signe = if s.marche > 0.0 { "+" } else { "" };
+    ui.columns(4, |c| {
+        for (ui, (libelle, valeur)) in c.iter_mut().zip([
+            (textes::MARCHE, format!("{signe}{} s/j", fr(s.marche, 1))),
+            ("Beat error", format!("{} ms", fr(s.beat_error, 1))),
+            (
+                "Amplitude",
+                s.amplitude.map_or_else(absent, |a| format!("{a:.0}°")),
+            ),
+            (
+                textes::CADENCE,
+                if s.bph > 0 {
+                    format!("{} bph", s.bph)
+                } else {
+                    absent()
+                },
+            ),
+        ]) {
+            ui.label(doux(ui, libelle));
+            ui.label(
+                RichText::new(valeur)
+                    .size(22.0)
+                    .strong()
+                    .color(pal(ui).texte),
+            );
+        }
+    });
+    ui.add_space(12.0);
+    match s.mode {
+        ModeSession::Simple => {
+            if let Some(p) = &s.position {
+                ui.label(format!("Montre mesurée {p}."));
+            }
+        }
+        ModeSession::Multipositions => {
+            ui.label(RichText::new("Moyennes d'un test en 6 positions :").strong());
+            for ligne in s.details.iter().flat_map(|d| d.lines()) {
+                // les abréviations de position ne parlent pas à un acheteur
+                let en_clair = ligne.split_once(" : ").and_then(|(a, reste)| {
+                    let p = Position::TOUTES.iter().find(|p| p.abreviation() == a)?;
+                    Some(format!("{} : {reste}", p.libelle()))
+                });
+                ui.label(en_clair.unwrap_or_else(|| {
+                    ligne
+                        .replace("amplitude H→V", "amplitude sur la tranche")
+                        .replace("H−V", "écart à plat / sur la tranche")
+                }));
+            }
+        }
+    }
+    ui.add_space(8.0);
+    let calibration = if s.cal_ppm == 0.0 {
+        "non calibrée (marche à quelques s/j près)"
+    } else {
+        "calibrée"
+    };
+    ui.label(
+        doux(
+            ui,
+            format!(
+                "Mesuré le {} avec tg-rust · angle de levée {}° · carte son {calibration}",
+                &date_texte(s.date)[..10],
+                fr(s.angle_levee, 0),
+            ),
+        )
+        .size(12.0),
+    );
+}
+
 impl App {
+    /// Aperçu de l'image à partager. L'image est une capture de l'aperçu.
+    // shortcut: la définition du PNG suit celle de l'écran (648 px de large à 100 %) ; passer à un rendu hors écran s'il faut plus.
+    fn fenetre_image(&mut self, ctx: &egui::Context) {
+        let Some((montre, s)) = self.image.clone() else {
+            return;
+        };
+        let mut ouverte = true;
+        egui::Window::new("Image à partager")
+            .open(&mut ouverte)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                let zone = egui::Frame::new()
+                    .fill(pal(ui).fond)
+                    .inner_margin(24)
+                    .show(ui, |ui| {
+                        ui.set_width(600.0);
+                        fiche_mesure(ui, &montre, &s);
+                    })
+                    .response
+                    .rect;
+                if ui
+                    .add(bouton_principal(ui, "Enregistrer l'image (PNG)"))
+                    .clicked()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                    ctx.request_repaint();
+                }
+                // la capture demandée arrive à l'image suivante
+                let capture = ctx.input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                if let Some(capture) = capture {
+                    let dossier = self.dossier_exports();
+                    let chemin = dossier.join(format!("{}-{}.png", nom_fichier(&montre), s.id));
+                    let r = png_zone(&capture, zone, ctx.pixels_per_point()).and_then(|png| {
+                        std::fs::create_dir_all(&dossier)
+                            .and_then(|_| std::fs::write(&chemin, png))
+                            .map_err(|e| e.to_string())
+                    });
+                    self.message = Some(match r {
+                        Ok(()) => (format!("Image créée : {}", chemin.display()), false),
+                        Err(e) => (e, true),
+                    });
+                    self.image = None;
+                }
+            });
+        if !ouverte {
+            self.image = None;
+        }
+    }
+
     fn dossier_exports(&self) -> std::path::PathBuf {
         dirs::document_dir()
             .unwrap_or_else(|| self.chemins.enregistrements.clone())
@@ -110,6 +273,7 @@ impl App {
                 "Amplitude",
                 "bph",
                 "",
+                "",
             ] {
                 ui.label(RichText::new(t).strong());
             }
@@ -130,6 +294,13 @@ impl App {
                 );
                 ui.label(s.bph.to_string());
                 if ui
+                    .small_button("Image")
+                    .on_hover_text("Image de ce résultat, à joindre à une annonce ou à un message")
+                    .clicked()
+                {
+                    self.image = Some((montre.clone(), s.clone()));
+                }
+                if ui
                     .small_button("🗑")
                     .on_hover_text("Supprimer cette mesure")
                     .clicked()
@@ -146,11 +317,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             let dossier = self.dossier_exports();
-            let base = montre
-                .nom
-                .chars()
-                .map(|c| if c.is_alphanumeric() { c } else { '_' })
-                .collect::<String>();
+            let base = nom_fichier(&montre);
             if ui.button("Exporter en CSV (tableur)").clicked() {
                 let chemin = dossier.join(format!("{base}.csv"));
                 let r = std::fs::create_dir_all(&dossier)
@@ -194,5 +361,30 @@ impl App {
                 self.confirmer_suppression = false;
             }
         });
+        self.fenetre_image(ui.ctx());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_recadre_a_la_zone() {
+        let mut capture = egui::ColorImage::new([8, 6], egui::Color32::WHITE);
+        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
+            capture[(x, y)] = egui::Color32::RED;
+        }
+        let lire = |zone| {
+            let png = png_zone(&capture, zone, 2.0).unwrap();
+            eframe::icon_data::from_png_bytes(&png).unwrap()
+        };
+        let p = egui::pos2;
+        let i = lire(egui::Rect::from_min_max(p(1.0, 1.0), p(2.0, 2.0)));
+        assert_eq!((i.width, i.height), (2, 2));
+        assert_eq!(i.rgba, [255, 0, 0, 255].repeat(4));
+        // une zone qui dépasse de la fenêtre est rognée
+        let i = lire(egui::Rect::from_min_max(p(3.0, 1.0), p(9.0, 9.0)));
+        assert_eq!((i.width, i.height), (2, 4));
     }
 }

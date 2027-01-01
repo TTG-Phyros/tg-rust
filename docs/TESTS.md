@@ -113,7 +113,7 @@ finalisation de l'enregistrement au changement de source), pilote NTP
 avec sources factices (convergence à 37 ppm, repli, abandon sans réponse,
 pas de repli après une salve réussie), assistant, bande papier,
 diagnostic et seuils, base de calibres et recherche tolérante, séquence
-multi-positions, historique SQLite, exports CSV et PDF, paramètres
+multi-positions, historique SQLite, exports CSV, PDF et image, paramètres
 (valeurs hors plage, fichier absent ou invalide).
 
 ### Ligne de commande (tg-cli)

@@ -14,7 +14,7 @@ mod textes;
 use crate::assistant::Assistant;
 use crate::logique::calibres::BaseCalibres;
 use crate::logique::diagnostic::{Seuils, Stabilite};
-use crate::logique::historique::Historique;
+use crate::logique::historique::{Historique, Montre, Session};
 use crate::logique::positions::Sequence;
 use crate::moteur::{Commande, Etat, Mode, Moteur, Source};
 use crate::ntp::ParametresNtp;
@@ -88,6 +88,8 @@ pub struct App {
     /// Montre dans la fiche de laquelle le test multi-positions a été enregistré.
     positions_montre: Option<i64>,
     nouvelle_montre: (String, String),
+    /// Mesure montrée dans la fenêtre « Image à partager ».
+    image: Option<(Montre, Session)>,
     reglages_envoyes: Option<tg_core::results::Settings>,
     /// Micro et fréquence pour lesquels la calibration en veille a été demandée.
     veille_ntp: Option<(String, u32)>,
@@ -178,6 +180,7 @@ impl App {
             montre_choisie: None,
             positions_montre: None,
             nouvelle_montre: (String::new(), String::new()),
+            image: None,
             reglages_envoyes: None,
             veille_ntp: None,
             ntp_enregistre: None,

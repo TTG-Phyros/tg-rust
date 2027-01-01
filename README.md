@@ -49,6 +49,8 @@ Le portage ajoute :
 - une **base de calibres** sourcée ;
 - un **test en six positions** ;
 - des **fiches de montres** avec historique, export CSV et rapport PDF ;
+- une **image à partager** de chaque mesure, pour une annonce de vente ou un
+  forum (« Mes montres », bouton **Image** de la mesure) ;
 - l'**enregistrement et la relecture** de fichiers WAV ;
 - une partie **Paramètres**, dont le choix du micro ;
 - une interface **claire ou sombre**, qui peut suivre le thème du système.
@@ -179,7 +181,7 @@ Conseils :
 - Un changement durable de latence du pilote audio pendant une calibration
   NTP est pris pour une perte d'échantillons : la calibration est
   interrompue, sans faux résultat.
-- Les dates des exports CSV et PDF sont en temps universel (UTC).
+- Les dates des exports CSV, PDF et image sont en temps universel (UTC).
 - Les seuils du diagnostic d'amplitude et de beat error sont des valeurs
   d'usage, pas des normes. Ils sont réglables dans un fichier TOML (voir
   `crates/app/assets/seuils.toml`).
