@@ -15,6 +15,10 @@
 //! carte) et on signale un [`IntegrityEvent::Gap`] quand le retard dépasse ce
 //! plancher de plus de `max(50 ms, 3 × durée moyenne d'un bloc)`.
 //!
+//! Quand le bloc porte un horodatage de capture valable, lui seul décide :
+//! un callback en retard dont le son attendait dans le tampon du pilote n'a
+//! rien perdu. L'horloge monotone sert sinon.
+//!
 //! ```
 //! use tg_audio::timing::{GapDetector, IntegrityEvent};
 //! let mut d = GapDetector::new(44100);
@@ -148,9 +152,9 @@ impl GapDetector {
     /// `mono_s` (s, base monotone commune, pris à l'appel du callback) et
     /// dont la première trame a été capturée à `capture_s` (s, horloge
     /// propre au pilote, origine quelconque ; `None` si inconnu). Rend un
-    /// [`IntegrityEvent::Gap`] si un trou est détecté sur l'une ou l'autre
-    /// horloge (la plus grande durée manquante est retenue). Un horodatage
-    /// NaN ou infini est ignoré.
+    /// [`IntegrityEvent::Gap`] si un trou est détecté sur l'horloge de
+    /// capture, ou sur la monotone quand la capture est inutilisable (bloc
+    /// vide, horodatage absent, figé, NaN ou infini).
     pub fn push(
         &mut self,
         frames_in_block: usize,
@@ -173,10 +177,9 @@ impl GapDetector {
             let strict = frames_in_block > 0;
             self.capture.observe(c, before, rate, tol, strict)
         });
-        let missing_s = match (by_mono, by_capture) {
-            (Some(a), Some(b)) => a.max(b),
-            (a, b) => a.or(b)?,
-        };
+        let capture_ok =
+            frames_in_block > 0 && !self.capture.broken && capture_s.is_some_and(f64::is_finite);
+        let missing_s = if capture_ok { by_capture } else { by_mono }?;
         Some(IntegrityEvent::Gap {
             at_frames: before,
             missing_s,
@@ -257,6 +260,23 @@ mod tests {
             .filter_map(|k| d.push(BLOCK, k as f64 * 0.01 + 0.3, None))
             .collect();
         assert!(suite.is_empty(), "{suite:?}");
+    }
+
+    #[test]
+    fn callback_en_retard_sans_perte() {
+        // préparation
+        let mut d = GapDetector::new(RATE);
+        regular(&mut d, 0, 100, 0.0);
+        // action : callback bloqué 0,3 s, puis les blocs en attente arrivent
+        // d'un coup, avec leurs vrais instants de capture
+        let ev: Vec<_> = (100..200u64)
+            .filter_map(|k| {
+                let capture = k as f64 * 0.01;
+                d.push(BLOCK, (capture + 0.01).max(1.31), Some(capture))
+            })
+            .collect();
+        // assertion
+        assert!(ev.is_empty(), "{ev:?}");
     }
 
     #[test]

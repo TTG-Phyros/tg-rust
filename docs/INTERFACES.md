@@ -65,7 +65,8 @@ pub enum AudioError { NoDevice, DeviceNotFound(String), UnsupportedConfig(String
 Modules purs (testés sans matériel) :
 - `timing::GapDetector` : reçoit `(frames_in_block, mono_s, capture_s: Option<f64>)` et
   signale un `Gap` quand le temps écoulé dépasse la durée des trames reçues de plus de
-  `max(50 ms, 3 × durée moyenne d'un bloc)`, ou quand l'horodatage de capture cpal saute.
+  `max(50 ms, 3 × durée moyenne d'un bloc)`. Le temps est celui de l'horodatage de capture
+  cpal s'il est valable, sinon l'horloge monotone.
 - `level::LevelMeter` : niveau RMS et crête (dBFS), taux d'écrêtage
   (|x| ≥ 0,99), et `assess(&LevelStats) -> SignalQuality { Ok, TooWeak, Clipping, TooNoisy }`
   (seuils documentés, en constantes).
