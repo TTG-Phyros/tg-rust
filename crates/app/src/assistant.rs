@@ -14,6 +14,7 @@
 //! assert_eq!(a.etape(), Etape::Micro);
 //! ```
 
+use crate::parametres::Parametres;
 use tg_audio::SignalQuality;
 
 /// Étapes de l'assistant, dans l'ordre.
@@ -100,6 +101,15 @@ pub struct Assistant {
 }
 
 impl Assistant {
+    /// Assistant partant du calibre et de l'angle de levée déjà réglés.
+    pub fn depuis(p: &Parametres) -> Self {
+        Assistant {
+            calibre: p.calibre.clone(),
+            angle_levee: Some(p.angle_levee),
+            ..Assistant::default()
+        }
+    }
+
     /// Étape courante.
     pub fn etape(&self) -> Etape {
         Etape::TOUTES[self.rang.min(Etape::TOUTES.len() - 1)]
@@ -115,15 +125,10 @@ impl Assistant {
     pub fn peut_avancer(&self, c: &Contexte) -> Result<(), &'static str> {
         match self.etape() {
             Etape::Micro if !c.micro_ouvert => Err("Choisissez un micro qui fonctionne."),
-            Etape::Ecoute => match c.qualite {
-                Some(SignalQuality::Clipping) => Err("Le son sature : baissez le volume d'entrée ou éloignez un peu le micro."),
-                Some(SignalQuality::TooWeak) => Err("Le son est trop faible : rapprochez le micro ou montez le volume d'entrée."),
-                Some(SignalQuality::TooNoisy) => Err("Trop de bruit : isolez la montre et le micro, éloignez-vous des appareils bruyants."),
-                None => Err("Écoute en cours…"),
-                Some(SignalQuality::Ok) if c.signal < 2 => Err("Le tic-tac n'est pas encore reconnu : patientez quelques secondes."),
-                Some(SignalQuality::Ok) => Ok(()),
-            },
-            Etape::Cadence if self.bph_confirme.is_none() => Err("Confirmez la cadence ou choisissez-en une autre."),
+            Etape::Ecoute => verifier_ecoute(c),
+            Etape::Cadence if self.bph_confirme.is_none() => {
+                Err("Confirmez la cadence ou choisissez-en une autre.")
+            }
             Etape::Fin => Err("L'assistant est terminé."),
             _ => Ok(()),
         }
@@ -174,6 +179,53 @@ impl Assistant {
         } else {
             "Votre carte son n'est pas encore calibrée. Sans calibration, la marche peut être fausse de quelques secondes par jour. La calibration par Internet (NTP) ne demande aucun appareil : laissez simplement l'ordinateur allumé environ une heure, de préférence déjà chaud."
         }
+    }
+}
+
+/// `Ok(())` si le son est bon et le tic-tac reconnu, sinon quoi faire.
+pub fn verifier_ecoute(c: &Contexte) -> Result<(), &'static str> {
+    match c.qualite {
+        Some(SignalQuality::Clipping) => {
+            Err("Le son sature : baissez le volume d'entrée ou éloignez un peu le micro.")
+        }
+        Some(SignalQuality::TooWeak) => {
+            Err("Le son est trop faible : rapprochez le micro ou montez le volume d'entrée.")
+        }
+        Some(SignalQuality::TooNoisy) => Err(
+            "Trop de bruit : isolez la montre et le micro, éloignez-vous des appareils bruyants.",
+        ),
+        None => Err("Écoute en cours…"),
+        Some(SignalQuality::Ok) if c.signal < 2 => {
+            Err("Le tic-tac n'est pas encore reconnu : patientez quelques secondes.")
+        }
+        Some(SignalQuality::Ok) => Ok(()),
+    }
+}
+
+/// Étape de la mesure guidée d'une montre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EtapeMesure {
+    /// Les réglages ne sont pas ceux de la montre.
+    Regler,
+    /// Le tic-tac n'est pas encore bien reçu.
+    Poser,
+    /// La mesure se stabilise.
+    Stabiliser,
+    /// La mesure est stable : résultat à lire et à enregistrer.
+    Resultat,
+}
+
+/// Étape à faire maintenant : réglages de la montre appliqués ou non, niveau
+/// de signal (0 à 4, la stabilité exige 4), mesure stable ou non.
+pub fn etape_mesure(reglages_appliques: bool, signal: i32, stable: bool) -> EtapeMesure {
+    if !reglages_appliques {
+        EtapeMesure::Regler
+    } else if stable {
+        EtapeMesure::Resultat
+    } else if signal < 4 {
+        EtapeMesure::Poser
+    } else {
+        EtapeMesure::Stabiliser
     }
 }
 
@@ -249,6 +301,26 @@ mod tests {
             };
             assert!(a.peut_avancer(&c).is_err(), "{q:?} {signal}");
         }
+    }
+
+    #[test]
+    fn mesure_guidee() {
+        assert_eq!(etape_mesure(false, 4, true), EtapeMesure::Regler);
+        assert_eq!(etape_mesure(true, 3, false), EtapeMesure::Poser);
+        assert_eq!(etape_mesure(true, 4, false), EtapeMesure::Stabiliser);
+        assert_eq!(etape_mesure(true, 4, true), EtapeMesure::Resultat);
+    }
+
+    #[test]
+    fn repart_des_reglages() {
+        let p = Parametres {
+            calibre: Some("NH35A".into()),
+            angle_levee: 49.5,
+            ..Parametres::default()
+        };
+        let a = Assistant::depuis(&p);
+        assert_eq!(a.etape(), Etape::Bienvenue);
+        assert_eq!((a.calibre, a.angle_levee), (p.calibre, Some(49.5)));
     }
 
     #[test]

@@ -9,7 +9,7 @@
 //! # fn main() -> Result<(), HistoriqueError> {
 //! let h = Historique::ouvrir_en_memoire()?;
 //! let id = h.ajouter_montre(&Montre { id: 0, nom: "Montre de papa".into(),
-//!     calibre: Some("ETA 2824-2".into()), notes: String::new(), creee_le: 1_700_000_000 })?;
+//!     calibre: Some("ETA 2824-2".into()), creee_le: 1_700_000_000, ..Montre::default() })?;
 //! h.ajouter_session(&Session { montre_id: id, date: 1_700_000_100, marche: 4.5,
 //!     ..Session::default() })?;
 //! assert_eq!(h.serie_marche(id)?, vec![(1_700_000_100, 4.5)]);
@@ -23,7 +23,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 /// Version courante du schéma.
-pub const VERSION_SCHEMA: i64 = 1;
+pub const VERSION_SCHEMA: i64 = 2;
 
 /// Erreur de l'historique.
 #[derive(Debug)]
@@ -85,6 +85,10 @@ pub struct Montre {
     pub notes: String,
     /// Date de création, en secondes Unix.
     pub creee_le: i64,
+    /// Cadence propre à la montre, en bph ; `None` = celle du calibre.
+    pub bph: Option<u32>,
+    /// Angle de levée propre à la montre, en ° ; `None` = celui du calibre.
+    pub angle_levee: Option<f64>,
 }
 
 /// Mode de mesure d'une session.
@@ -178,6 +182,12 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_montre_date ON sessions(montre_id, date);
 ";
 
+const MIGRATION_V2: &str = "
+ALTER TABLE montres ADD COLUMN bph INTEGER;
+ALTER TABLE montres ADD COLUMN angle_levee REAL;
+INSERT INTO schema_version (version) VALUES (2);
+";
+
 fn verifier_fini(nom: &str, v: f64) -> Result<(), HistoriqueError> {
     if v.is_finite() {
         Ok(())
@@ -193,6 +203,8 @@ fn lire_montre(r: &Row) -> rusqlite::Result<Montre> {
         calibre: r.get(2)?,
         notes: r.get(3)?,
         creee_le: r.get(4)?,
+        bph: r.get(5)?,
+        angle_levee: r.get(6)?,
     })
 }
 
@@ -233,7 +245,12 @@ impl Historique {
             tx.execute("INSERT INTO schema_version (version) VALUES (1)", [])?;
             tx.commit()?;
         }
-        // Les migrations futures (version < 2, …) s'ajouteront ici.
+        if version < 2 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATION_V2)?;
+            tx.commit()?;
+        }
+        // Les migrations futures (version < 3, …) s'ajouteront ici.
         Ok(Historique { conn })
     }
 
@@ -251,8 +268,9 @@ impl Historique {
     pub fn ajouter_montre(&self, m: &Montre) -> Result<i64, HistoriqueError> {
         Self::verifier_montre(m)?;
         self.conn.execute(
-            "INSERT INTO montres (nom, calibre, notes, creee_le) VALUES (?1, ?2, ?3, ?4)",
-            params![m.nom, m.calibre, m.notes, m.creee_le],
+            "INSERT INTO montres (nom, calibre, notes, creee_le, bph, angle_levee)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![m.nom, m.calibre, m.notes, m.creee_le, m.bph, m.angle_levee],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -265,8 +283,18 @@ impl Historique {
     pub fn modifier_montre(&self, m: &Montre) -> Result<(), HistoriqueError> {
         Self::verifier_montre(m)?;
         let n = self.conn.execute(
-            "UPDATE montres SET nom = ?1, calibre = ?2, notes = ?3, creee_le = ?4 WHERE id = ?5",
-            params![m.nom, m.calibre, m.notes, m.creee_le, m.id],
+            "UPDATE montres SET nom = ?1, calibre = ?2, notes = ?3, creee_le = ?4,
+                 bph = ?5, angle_levee = ?6
+             WHERE id = ?7",
+            params![
+                m.nom,
+                m.calibre,
+                m.notes,
+                m.creee_le,
+                m.bph,
+                m.angle_levee,
+                m.id
+            ],
         )?;
         if n == 0 {
             return Err(HistoriqueError::Introuvable {
@@ -300,7 +328,7 @@ impl Historique {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, nom, calibre, notes, creee_le FROM montres WHERE id = ?1",
+                "SELECT id, nom, calibre, notes, creee_le, bph, angle_levee FROM montres WHERE id = ?1",
                 [id],
                 lire_montre,
             )
@@ -313,7 +341,8 @@ impl Historique {
     /// [`HistoriqueError::Sqlite`] en cas d'échec de SQLite.
     pub fn lister_montres(&self) -> Result<Vec<Montre>, HistoriqueError> {
         let mut st = self.conn.prepare(
-            "SELECT id, nom, calibre, notes, creee_le FROM montres ORDER BY nom COLLATE NOCASE, id",
+            "SELECT id, nom, calibre, notes, creee_le, bph, angle_levee FROM montres
+             ORDER BY nom COLLATE NOCASE, id",
         )?;
         let v = st.query_map([], lire_montre)?.collect::<Result<_, _>>()?;
         Ok(v)
@@ -445,6 +474,7 @@ mod tests {
             calibre: Some("NH35".into()),
             notes: "achetée en 2020".into(),
             creee_le: 1_600_000_000,
+            ..Montre::default()
         }
     }
 
@@ -481,6 +511,8 @@ mod tests {
         let mut m = h.montre(b).unwrap().unwrap();
         m.calibre = None;
         m.nom = "B renommée".into();
+        m.bph = Some(18000);
+        m.angle_levee = Some(49.5);
         h.modifier_montre(&m).unwrap();
         assert_eq!(h.montre(b).unwrap().unwrap(), m);
         // Erreurs
@@ -615,7 +647,7 @@ mod tests {
             .conn
             .query_row("SELECT COUNT(*) FROM schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 1);
+        assert_eq!(n, VERSION_SCHEMA);
         // Schéma trop récent
         h.conn
             .execute("INSERT INTO schema_version (version) VALUES (99)", [])
@@ -625,6 +657,29 @@ mod tests {
         assert!(matches!(err, HistoriqueError::VersionInconnue(99)));
         assert!(err.to_string().contains("99"));
         std::fs::remove_file(&chemin).unwrap();
+    }
+
+    /// Une base créée par une version précédente garde ses fiches.
+    #[test]
+    fn migration_depuis_v1() {
+        // Préparation
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER NOT NULL);
+             INSERT INTO schema_version (version) VALUES (1);
+             INSERT INTO montres (nom, calibre, notes, creee_le)
+                 VALUES ('b montre', 'NH35', 'achetée en 2020', 1600000000);",
+        )
+        .unwrap();
+        // Action
+        let h = Historique::preparer(conn).unwrap();
+        // Assertion
+        let attendue = Montre {
+            id: 1,
+            ..montre("b montre")
+        };
+        assert_eq!(h.lister_montres().unwrap(), vec![attendue]);
     }
 
     #[test]

@@ -554,6 +554,7 @@ mod tests {
             calibre: Some("ETA 2824-2".into()),
             notes: "Révisée en 2019 ; bracelet changé.".into(),
             creee_le: 1_700_000_000,
+            ..Montre::default()
         }
     }
 

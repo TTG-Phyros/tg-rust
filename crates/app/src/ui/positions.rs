@@ -104,6 +104,7 @@ impl App {
             if ui.button("▶ Commencer le test").clicked() {
                 let ordre: Vec<Position> = Position::TOUTES.to_vec();
                 self.positions_montre = None;
+                self.positions_angle = self.params.angle_levee;
                 self.sequence = Some(Sequence::nouvelle(
                     ordre,
                     self.params.stabilisation_s,
@@ -186,51 +187,35 @@ impl App {
     }
 
     fn enregistrer_positions(&mut self, ui: &mut egui::Ui, r: &Resultats) {
-        let Some(montres) = self.montres() else {
+        let Some(montre) = self.montre_choisie() else {
+            ui.label(textes::CHOISIR_MONTRE);
             return;
         };
-        if montres.is_empty() {
-            ui.label("Créez une fiche de montre (onglet « Mes montres ») pour garder ce résultat.");
-            return;
+        let be: Vec<f64> = r.par_position.iter().filter_map(|p| p.beat_error).collect();
+        let amp: Vec<f64> = r.par_position.iter().filter_map(|p| p.amplitude).collect();
+        let moy = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
+        let texte = format!("Enregistrer dans la fiche « {} »", montre.nom);
+        if ui
+            .add_enabled(r.marche_moyenne.is_some(), egui::Button::new(texte))
+            .clicked()
+        {
+            let s = Session {
+                id: 0,
+                montre_id: montre.id,
+                date: unix_maintenant(),
+                mode: ModeSession::Multipositions,
+                position: None,
+                bph: self.etat.mesure.as_ref().map_or(0, |m| m.bph),
+                angle_levee: self.positions_angle,
+                marche: r.marche_moyenne.unwrap_or(f64::NAN),
+                beat_error: moy(&be).unwrap_or(f64::NAN),
+                amplitude: moy(&amp),
+                cal_ppm: self.reglages().cal_ppm,
+                notes: String::new(),
+                details: Some(resume_positions(r)),
+            };
+            self.positions_montre = Some(montre.id);
+            self.ajouter_session(&s, "Résultat multi-positions enregistré.");
         }
-        ui.horizontal(|ui| {
-            let nom = self
-                .montre_choisie
-                .and_then(|id| montres.iter().find(|w| w.id == id))
-                .map_or("choisir une montre…".to_string(), |w| w.nom.clone());
-            egui::ComboBox::from_id_salt("montre_pos")
-                .selected_text(nom)
-                .show_ui(ui, |ui| {
-                    for w in &montres {
-                        ui.selectable_value(&mut self.montre_choisie, Some(w.id), &w.nom);
-                    }
-                });
-            let be: Vec<f64> = r.par_position.iter().filter_map(|p| p.beat_error).collect();
-            let amp: Vec<f64> = r.par_position.iter().filter_map(|p| p.amplitude).collect();
-            let moy = |v: &[f64]| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
-            let ok = self.montre_choisie.is_some() && r.marche_moyenne.is_some();
-            if ui
-                .add_enabled(ok, egui::Button::new("Enregistrer dans la fiche"))
-                .clicked()
-            {
-                let s = Session {
-                    id: 0,
-                    montre_id: self.montre_choisie.unwrap_or_default(),
-                    date: unix_maintenant(),
-                    mode: ModeSession::Multipositions,
-                    position: None,
-                    bph: self.etat.mesure.as_ref().map_or(0, |m| m.bph),
-                    angle_levee: self.params.angle_levee,
-                    marche: r.marche_moyenne.unwrap_or(f64::NAN),
-                    beat_error: moy(&be).unwrap_or(f64::NAN),
-                    amplitude: moy(&amp),
-                    cal_ppm: self.reglages().cal_ppm,
-                    notes: String::new(),
-                    details: Some(resume_positions(r)),
-                };
-                self.positions_montre = self.montre_choisie;
-                self.ajouter_session(&s, "Résultat multi-positions enregistré.");
-            }
-        });
     }
 }

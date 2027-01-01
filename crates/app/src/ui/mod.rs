@@ -38,8 +38,10 @@ pub enum Vue {
     Mesure,
     /// Test multi-positions.
     Positions,
-    /// Fiches de montres et historique.
+    /// Toutes les montres enregistrées.
     Montres,
+    /// Montre choisie : fiche, mesure guidée et historique.
+    Montre,
     /// Calibration de la carte son.
     Calibration,
     /// Paramètres.
@@ -83,11 +85,12 @@ pub struct App {
     sequence: Option<Sequence>,
     pos_instant: f64,
     pos_horodatage: u64,
-    confirmer_suppression: bool,
-    montre_choisie: Option<i64>,
+    /// Angle de levée réglé au début du test multi-positions.
+    positions_angle: f64,
     /// Montre dans la fiche de laquelle le test multi-positions a été enregistré.
     positions_montre: Option<i64>,
-    nouvelle_montre: (String, String),
+    /// Fiche en cours de saisie (`id` nul : nouvelle montre).
+    fiche: Option<Montre>,
     /// Mesure montrée dans la fenêtre « Image à partager ».
     image: Option<(Montre, Session)>,
     reglages_envoyes: Option<tg_core::results::Settings>,
@@ -148,8 +151,8 @@ impl App {
             let st = Stabilite::nouvelle(&s);
             (s, st)
         });
-        let assistant =
-            (!params.assistant_termine && demarrage.wav.is_none()).then(Assistant::default);
+        let assistant = (!params.assistant_termine && demarrage.wav.is_none())
+            .then(|| Assistant::depuis(&params));
         let mut app = App {
             moteur,
             edition: params.clone(),
@@ -176,10 +179,9 @@ impl App {
             sequence: None,
             pos_instant: tg_core::clock::mono_now_s(),
             pos_horodatage: 0,
-            confirmer_suppression: false,
-            montre_choisie: None,
+            positions_angle: 0.0,
             positions_montre: None,
-            nouvelle_montre: (String::new(), String::new()),
+            fiche: None,
             image: None,
             reglages_envoyes: None,
             veille_ntp: None,
@@ -317,12 +319,14 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(12, 18)),
             )
             .show(ctx, |ui| {
+                // serré : la liste des montres garde de la place dans une petite fenêtre
+                ui.spacing_mut().item_spacing.y = 2.0;
                 egui::TopBottomPanel::bottom("source")
                     .frame(egui::Frame::new())
                     .show_separator_line(false)
                     .show_inside(ui, |ui| {
                         if composants::entree_nav(ui, false, textes::ASSISTANT) {
-                            self.assistant = Some(Assistant::default());
+                            self.assistant = Some(Assistant::depuis(&self.params));
                         }
                         if composants::entree_nav(
                             ui,
@@ -369,13 +373,13 @@ impl App {
                 for (v, t) in [
                     (Vue::Mesure, textes::VUE_MESURE),
                     (Vue::Positions, textes::VUE_POSITIONS),
-                    (Vue::Montres, textes::VUE_MONTRES),
                     (Vue::Calibration, textes::VUE_CALIBRATION),
                 ] {
                     if composants::entree_nav(ui, self.vue == v, t) {
                         self.vue = v;
                     }
                 }
+                self.montres_laterales(ui);
             });
     }
 
@@ -439,6 +443,7 @@ impl eframe::App for App {
                 Vue::Mesure => self.vue_mesure(ui),
                 Vue::Positions => self.vue_positions(ui),
                 Vue::Montres => self.vue_montres(ui),
+                Vue::Montre => self.vue_montre(ui),
                 Vue::Calibration => self.vue_calibration(ui),
                 Vue::Parametres => self.vue_parametres(ui),
             });

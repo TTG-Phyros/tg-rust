@@ -111,10 +111,10 @@ Les calibrations enregistrées sont listées par micro et par fréquence.
 On y règle :
 
 - le choix du micro et de la fréquence ;
-- la cadence et l'angle de levée ;
+- le calibre, choisi dans le catalogue (aussi accessible depuis la vue Mesure) ;
+- la cadence et l'angle de levée, modifiable même avec un calibre choisi ;
 - le mode économe ;
 - une correction manuelle ;
-- la recherche du calibre ;
 - les serveurs NTP et la durée des calibrations ;
 - les durées du test multi-positions.
 
@@ -122,4 +122,17 @@ On y règle :
 
 ![Vue Multi-positions](captures/positions.png)
 
-![Vue Mes montres](captures/montres.png)
+![Page d'une montre](captures/montres.png)
+
+Chaque fiche retient le calibre, la cadence et l'angle de levée de la montre.
+« Montre à mesurer », dans la barre latérale, liste toutes les montres
+enregistrées avec leur dernière mesure. Un clic sur une montre applique ses
+réglages et ouvre sa page. Celle-ci n'affiche que l'étape en cours et avance
+d'elle-même avec le signal :
+
+1. poser la montre contre le micro ;
+2. ne plus la toucher pendant la stabilisation ;
+3. lire le résultat et l'enregistrer.
+
+Le menu **Options** permet de modifier la fiche, d'exporter les mesures (CSV,
+PDF) ou de supprimer la montre.

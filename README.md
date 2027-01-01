@@ -46,11 +46,15 @@ Le portage ajoute :
   appareil ;
 - un **assistant** de première utilisation ;
 - un **diagnostic en clair** ;
-- une **base de calibres** sourcée ;
+- un **catalogue de calibres** sourcé, qui règle l'angle de levée (ou un angle
+  personnalisé) ;
 - un **test en six positions** ;
-- des **fiches de montres** avec historique, export CSV et rapport PDF ;
+- des **fiches de montres** avec historique, export CSV et rapport PDF ; un clic
+  sur une montre dans la barre latérale applique ses réglages (calibre, cadence,
+  angle de levée) ;
+- une **mesure guidée** pas à pas de la montre choisie (« Montre à mesurer ») ;
 - une **image à partager** de chaque mesure, pour une annonce de vente ou un
-  forum (« Mes montres », bouton **Image** de la mesure) ;
+  forum (historique de la montre, menu **…** de la mesure) ;
 - l'**enregistrement et la relecture** de fichiers WAV ;
 - une partie **Paramètres**, dont le choix du micro ;
 - une interface **claire ou sombre**, qui peut suivre le thème du système.
@@ -108,6 +112,9 @@ Les exécutables sont produits dans `target/release/` :
 3. Laissez la montre contre le micro sans la toucher. Les valeurs se
    stabilisent en une dizaine de secondes. Le diagnostic n'apparaît
    qu'une fois la mesure stable.
+4. Pour garder les résultats, ajoutez votre montre (bouton **+** de la barre
+   latérale). Sa page vous guide ensuite : placement,
+   stabilisation, enregistrement.
 
 La **bande papier** trace un point par battement, le plus récent en haut.
 Des traces verticales indiquent une montre à l'heure. Des traces penchées

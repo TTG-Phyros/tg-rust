@@ -16,6 +16,8 @@
 //! assert_eq!(p, relu);
 //! ```
 
+use crate::logique::calibres::{BaseCalibres, Calibre};
+use crate::logique::historique::Montre;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -77,6 +79,8 @@ pub struct Parametres {
     pub light: bool,
     /// Nom du calibre choisi.
     pub calibre: Option<String>,
+    /// Fiche de la montre à mesurer (identifiant dans l'historique).
+    pub montre: Option<i64>,
     /// Correction manuelle de la carte son, en ppm (remplace la calibration
     /// sauvegardée si renseignée ; équivalent du réglage `cal` de tg).
     pub cal_manuelle_ppm: Option<f64>,
@@ -113,6 +117,7 @@ impl Default for Parametres {
             angle_levee: DEFAULT_LIFT_ANGLE,
             light: false,
             calibre: None,
+            montre: None,
             cal_manuelle_ppm: None,
             serveurs_ntp: vec!["pool.ntp.org".into()],
             cible_ntp_s_j: 0.3,
@@ -179,6 +184,41 @@ impl Parametres {
             self.mesure_position_s = d.mesure_position_s;
         }
         self
+    }
+
+    /// Retient un calibre du catalogue avec sa cadence et son angle de levée
+    /// (s'ils sont valables). `None` : hors catalogue, les réglages restent.
+    pub fn choisir_calibre(&mut self, calibre: Option<&Calibre>) {
+        self.calibre = calibre.map(|c| c.nom.clone());
+        let Some(c) = calibre else { return };
+        if is_valid_bph(c.bph) {
+            self.bph = Some(c.bph);
+        }
+        if let Some(a) = c
+            .angle_levee
+            .filter(|a| dans(*a, MIN_LIFT_ANGLE, MAX_LIFT_ANGLE))
+        {
+            self.angle_levee = a;
+        }
+    }
+
+    /// Retient la montre à mesurer et adapte la cadence, l'angle de levée et
+    /// le calibre : valeurs de la fiche, sinon du calibre, sinon par défaut.
+    /// Rien ne reste de la montre précédente.
+    pub fn choisir_montre(&mut self, m: &Montre, base: &BaseCalibres) {
+        self.montre = Some(m.id);
+        self.bph = None;
+        self.angle_levee = DEFAULT_LIFT_ANGLE;
+        self.choisir_calibre(m.calibre.as_deref().and_then(|n| base.trouver(n)));
+        if let Some(b) = m.bph.filter(|b| is_valid_bph(*b)) {
+            self.bph = Some(b);
+        }
+        if let Some(a) = m
+            .angle_levee
+            .filter(|a| dans(*a, MIN_LIFT_ANGLE, MAX_LIFT_ANGLE))
+        {
+            self.angle_levee = a;
+        }
     }
 
     /// Réglages de mesure correspondants, avec la correction `cal_ppm`
@@ -318,6 +358,69 @@ mod tests {
         }
         .valider();
         assert_eq!(nan.angle_levee, DEFAULT_LIFT_ANGLE);
+    }
+
+    #[test]
+    fn calibre_puis_angle_personnalise() {
+        let c = Calibre {
+            nom: "NH35A".into(),
+            bph: 21600,
+            angle_levee: Some(53.0),
+            ..Calibre::default()
+        };
+        let mut p = Parametres::default();
+        p.choisir_calibre(Some(&c));
+        assert_eq!(p.calibre.as_deref(), Some("NH35A"));
+        assert_eq!((p.bph, p.angle_levee), (Some(21600), 53.0));
+        // l'angle personnalisé survit à l'enregistrement, calibre gardé
+        p.angle_levee = 49.5;
+        assert_eq!(Parametres::depuis_toml(&p.vers_toml().unwrap()).unwrap(), p);
+        // hors catalogue : l'angle reste celui de l'utilisateur
+        p.choisir_calibre(None);
+        assert_eq!((p.calibre.clone(), p.angle_levee), (None, 49.5));
+        // fiche utilisateur incomplète ou aberrante : réglages conservés
+        p.choisir_calibre(Some(&Calibre {
+            angle_levee: Some(200.0),
+            ..Calibre::default()
+        }));
+        assert_eq!((p.bph, p.angle_levee), (Some(21600), 49.5));
+    }
+
+    #[test]
+    fn montre_choisie_regle_tout() {
+        let base = BaseCalibres::integree().unwrap();
+        let c = base.trouver("NH35").unwrap();
+        let mut p = Parametres::default();
+        // fiche sans réglage propre : ceux du calibre, même désigné par alias
+        let seiko = Montre {
+            id: 1,
+            calibre: Some("NH35".into()),
+            ..Montre::default()
+        };
+        p.choisir_montre(&seiko, &base);
+        assert_eq!((p.montre, p.calibre.as_ref()), (Some(1), Some(&c.nom)));
+        assert_eq!((p.bph, Some(p.angle_levee)), (Some(c.bph), c.angle_levee));
+        // réglages propres à la montre
+        let ancienne = Montre {
+            id: 2,
+            calibre: Some("Calibre de grand-père".into()),
+            bph: Some(18000),
+            angle_levee: Some(44.0),
+            ..Montre::default()
+        };
+        p.choisir_montre(&ancienne, &base);
+        assert_eq!((p.montre, p.calibre.as_ref()), (Some(2), None));
+        assert_eq!((p.bph, p.angle_levee), (Some(18000), 44.0));
+        assert_eq!(Parametres::depuis_toml(&p.vers_toml().unwrap()).unwrap(), p);
+        // montre inconnue, valeurs aberrantes : rien ne reste de la précédente
+        let inconnue = Montre {
+            id: 3,
+            bph: Some(5),
+            angle_levee: Some(200.0),
+            ..Montre::default()
+        };
+        p.choisir_montre(&inconnue, &base);
+        assert_eq!((p.bph, p.angle_levee), (None, DEFAULT_LIFT_ANGLE));
     }
 
     #[test]

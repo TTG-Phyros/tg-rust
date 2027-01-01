@@ -3,38 +3,97 @@
 
 use super::{textes, App};
 use crate::assistant::Assistant;
+use crate::logique::calibres::{BaseCalibres, Calibre};
 use eframe::egui::{self, RichText};
 use tg_audio::devices::STANDARD_SAMPLE_RATES;
 use tg_audio::list_input_devices;
 use tg_core::bph::PRESET_BPH;
 
-impl App {
-    /// Liste de calibres correspondant à la recherche ; renvoie le calibre
-    /// cliqué (nom, bph, angle de levée).
-    pub(super) fn choix_calibre(
-        &mut self,
-        ui: &mut egui::Ui,
-    ) -> Option<(String, u32, Option<f64>)> {
-        ui.horizontal(|ui| {
-            ui.label("🔍");
-            ui.add(egui::TextEdit::singleline(&mut self.recherche).hint_text(textes::RECHERCHE));
+/// Liste déroulante du catalogue de calibres, groupé par marque et filtrable.
+/// Renvoie le choix fait : un calibre, ou `Some(None)` pour « hors catalogue ».
+pub(super) fn choix_calibre<'a>(
+    ui: &mut egui::Ui,
+    base: &'a BaseCalibres,
+    recherche: &mut String,
+    actuel: Option<&str>,
+) -> Option<Option<&'a Calibre>> {
+    let mut choix = None;
+    egui::ComboBox::from_id_salt("calibre")
+        .selected_text(actuel.unwrap_or(textes::HORS_CATALOGUE))
+        .height(420.0)
+        // le champ de recherche doit pouvoir être cliqué sans fermer la liste
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(recherche).hint_text(textes::RECHERCHE));
+            if ui
+                .selectable_label(actuel.is_none(), textes::HORS_CATALOGUE)
+                .clicked()
+            {
+                choix = Some(None);
+            }
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    let mut marque = "";
+                    for c in base.lister(recherche) {
+                        // « ETA (Valjoux) » est rangé avec « ETA »
+                        let m = c.fabricant.split(" (").next().unwrap_or_default();
+                        if m != marque {
+                            ui.label(RichText::new(m).strong());
+                            marque = m;
+                        }
+                        let mut t = c.nom.clone();
+                        if let Some(a) = c.angle_levee {
+                            t.push_str(&format!(" — {a}°"));
+                        }
+                        t.push_str(&format!(" — {} bph", c.bph));
+                        if c.statut != "sourcé" {
+                            t.push_str(" (à vérifier)");
+                        }
+                        if ui
+                            .selectable_label(actuel == Some(c.nom.as_str()), t)
+                            .on_hover_text(c.source.join("\n"))
+                            .clicked()
+                        {
+                            choix = Some(Some(c));
+                        }
+                    }
+                });
+            if choix.is_some() {
+                recherche.clear();
+                ui.memory_mut(|m| m.close_popup());
+            }
         });
-        let mut choisi = None;
-        for (c, _) in self.calibres.rechercher(&self.recherche, 8) {
-            let mut t = format!("{} {} — {} bph", c.fabricant, c.nom, c.bph);
-            if let Some(a) = c.angle_levee {
-                t.push_str(&format!(", levée {a}°"));
-            }
-            if c.statut != "sourcé" {
-                t.push_str(" (à vérifier)");
-            }
-            if ui.link(t).on_hover_text(c.source.join("\n")).clicked() {
-                choisi = Some((c.nom.clone(), c.bph, c.angle_levee));
-            }
-        }
-        choisi
-    }
+    choix
+}
 
+/// Angle de levée modifiable ; signale un angle différent du catalogue.
+pub(super) fn champ_angle(
+    ui: &mut egui::Ui,
+    angle: &mut f64,
+    base: &BaseCalibres,
+    calibre: Option<&str>,
+) -> egui::Response {
+    let rep = ui
+        .add(
+            egui::DragValue::new(angle)
+                .range(10.0..=90.0)
+                .speed(0.5)
+                .suffix("°"),
+        )
+        .on_hover_text(textes::P_ANGLE_AIDE);
+    let catalogue = base
+        .calibres()
+        .iter()
+        .find(|c| Some(c.nom.as_str()) == calibre)
+        .and_then(|c| c.angle_levee);
+    if let Some(a) = catalogue.filter(|a| a != angle) {
+        ui.label(RichText::new(format!("personnalisé (catalogue : {a}°)")).small());
+    }
+    rep
+}
+
+impl App {
     pub(super) fn vue_parametres(&mut self, ui: &mut egui::Ui) {
         let e = &mut self.edition;
         ui.heading(textes::P_MICRO);
@@ -97,6 +156,16 @@ impl App {
         ui.separator();
         ui.heading("Mesure");
         egui::Grid::new("p_mesure").num_columns(2).show(ui, |ui| {
+            ui.label(textes::P_CALIBRE);
+            if let Some(c) = choix_calibre(
+                ui,
+                &self.calibres,
+                &mut self.recherche,
+                e.calibre.as_deref(),
+            ) {
+                e.choisir_calibre(c);
+            }
+            ui.end_row();
             ui.label(textes::P_BPH);
             let txt = e
                 .bph
@@ -112,12 +181,9 @@ impl App {
             ui.end_row();
             ui.label(textes::P_ANGLE)
                 .on_hover_text(textes::P_ANGLE_AIDE);
-            ui.add(
-                egui::DragValue::new(&mut e.angle_levee)
-                    .range(10.0..=90.0)
-                    .speed(0.5)
-                    .suffix("°"),
-            );
+            ui.horizontal(|ui| {
+                champ_angle(ui, &mut e.angle_levee, &self.calibres, e.calibre.as_deref());
+            });
             ui.end_row();
             ui.label(textes::P_LIGHT);
             ui.checkbox(&mut e.light, "");
@@ -142,24 +208,6 @@ impl App {
             ui.end_row();
         });
 
-        ui.separator();
-        ui.heading(textes::P_CALIBRE);
-        ui.label(format!(
-            "Calibre actuel : {}",
-            self.edition.calibre.as_deref().unwrap_or("aucun")
-        ));
-        if let Some((nom, bph, angle)) = self.choix_calibre(ui) {
-            self.edition.calibre = Some(nom);
-            self.edition.bph = Some(bph);
-            if let Some(a) = angle {
-                self.edition.angle_levee = a;
-            }
-        }
-        if self.edition.calibre.is_some() && ui.button("Oublier le calibre").clicked() {
-            self.edition.calibre = None;
-        }
-
-        let e = &mut self.edition;
         ui.separator();
         ui.heading("Calibration NTP");
         ui.label(textes::P_SERVEURS);
@@ -228,7 +276,7 @@ impl App {
             }
         });
         if ui.button(textes::P_RELANCER_ASSISTANT).clicked() {
-            self.assistant = Some(Assistant::default());
+            self.assistant = Some(Assistant::depuis(&self.params));
         }
         ui.label(
             RichText::new(format!(
@@ -238,5 +286,82 @@ impl App {
             ))
             .small(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Position à l'écran du premier texte affiché contenant `t`.
+    fn position(s: &egui::Shape, t: &str) -> Option<egui::Pos2> {
+        match s {
+            egui::Shape::Vec(v) => v.iter().find_map(|s| position(s, t)),
+            egui::Shape::Text(x) if x.galley.text().contains(t) => {
+                Some(x.pos + egui::vec2(4.0, 4.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Clique sur le texte `t` ; renvoie le nom du calibre choisi.
+    fn cliquer(ctx: &egui::Context, recherche: &mut String, t: &str) -> Option<Option<String>> {
+        let base = BaseCalibres::integree().unwrap();
+        let mut choix = None;
+        let mut image = |events| {
+            let entree = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            ctx.run(entree, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if let Some(c) = choix_calibre(ui, &base, recherche, None) {
+                        choix = Some(c.map(|c| c.nom.clone()));
+                    }
+                });
+            })
+            .shapes
+        };
+        image(vec![]);
+        let formes = image(vec![]);
+        let pos = formes
+            .iter()
+            .find_map(|s| position(&s.shape, t))
+            .unwrap_or_else(|| panic!("« {t} » n'est pas affiché"));
+        image(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            image(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        choix
+    }
+
+    #[test]
+    fn catalogue_visible_et_filtrable() {
+        let ctx = egui::Context::default();
+        let mut r = String::new();
+        // sans rien taper, la liste montre le catalogue
+        assert_eq!(cliquer(&ctx, &mut r, textes::HORS_CATALOGUE), None);
+        assert_eq!(
+            cliquer(&ctx, &mut r, "NH35A —"),
+            Some(Some("NH35A".to_string()))
+        );
+        // cliquer dans la recherche ne ferme pas la liste
+        assert_eq!(cliquer(&ctx, &mut r, textes::HORS_CATALOGUE), None);
+        assert_eq!(cliquer(&ctx, &mut r, textes::RECHERCHE), None);
+        r.push_str("9015");
+        assert_eq!(
+            cliquer(&ctx, &mut r, "9015 —"),
+            Some(Some("9015".to_string()))
+        );
+        assert!(r.is_empty(), "la recherche est vidée après un choix");
     }
 }

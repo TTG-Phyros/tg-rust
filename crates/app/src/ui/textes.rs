@@ -11,7 +11,10 @@ pub const TITRE: &str = "tg-rust — timegrapher";
 
 pub const VUE_MESURE: &str = "Mesure";
 pub const VUE_POSITIONS: &str = "Multi-positions";
-pub const VUE_MONTRES: &str = "Mes montres";
+pub const VUE_MONTRES: &str = "Montre à mesurer";
+pub const AJOUTER_MONTRE: &str = "Ajouter une montre";
+pub const CHOISIR_MONTRE: &str =
+    "Choisissez votre montre dans la barre latérale pour garder ce résultat.";
 pub const VUE_CALIBRATION: &str = "Calibration";
 pub const VUE_PARAMETRES: &str = "Paramètres";
 pub const ASSISTANT: &str = "Assistant";
@@ -88,7 +91,7 @@ pub const P_AUTO: &str = "Automatique";
 pub const P_BPH: &str = "Cadence (bph)";
 pub const P_BPH_AUTO: &str = "Détection automatique";
 pub const P_ANGLE: &str = "Angle de levée";
-pub const P_ANGLE_AIDE: &str = "Donné par le fabricant du calibre ; 52° si vous ne le connaissez pas. Il ne sert qu'au calcul de l'amplitude.";
+pub const P_ANGLE_AIDE: &str = "Donné par le fabricant du calibre ; 52° si vous ne le connaissez pas. Glissez ou cliquez pour saisir le vôtre. Il ne sert qu'au calcul de l'amplitude.";
 pub const P_LIGHT: &str = "Mode économe (moins de calcul, moins précis)";
 pub const P_CALIBRE: &str = "Calibre de la montre";
 pub const P_CAL_MANUELLE: &str = "Correction manuelle de la carte son (ppm)";
@@ -113,10 +116,10 @@ pub const A_BIENVENUE: &str = "Ce logiciel écoute le tic-tac d'une montre méca
 pub const A_CONFIRMER: &str = "Oui, c'est la bonne cadence";
 pub const A_AUTRE_CADENCE: &str = "Autre cadence :";
 pub const A_CADENCE_ATTENTE: &str = "Cadence pas encore détectée…";
-pub const A_INCONNU: &str = "Je ne connais pas le calibre";
 pub const A_LANCER_CALIB: &str = "Lancer la calibration à la fin de l'assistant";
 pub const A_FIN: &str = "Tout est prêt. Laissez la montre contre le micro : les valeurs se stabilisent en une dizaine de secondes.";
 
+pub const HORS_CATALOGUE: &str = "Autre ou inconnu (angle personnalisé)";
 pub const RECHERCHE: &str = "Rechercher (ex. 2824, NH35, 7750)";
 
 /// Qualité du signal en clair.

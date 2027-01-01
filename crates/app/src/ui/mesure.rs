@@ -2,6 +2,7 @@
 //! Vue Mesure : valeurs, diagnostic, bande papier, formes d'onde, source.
 
 use super::composants::{barre, bouton_principal, cadran, carte, doux, pal, segmente};
+use super::parametres::{champ_angle, choix_calibre};
 use super::{textes, unix_maintenant, App};
 use crate::bande::{centrer, decaler, fenetre_onde, Bande};
 use crate::logique::diagnostic::{
@@ -95,7 +96,7 @@ impl App {
         }
     }
 
-    fn diagnostic(&self) -> Option<Diagnostic> {
+    pub(super) fn diagnostic(&self) -> Option<Diagnostic> {
         let (m, (seuils, st)) = (self.etat.mesure.as_ref()?, self.diag.as_ref()?);
         Some(diagnostiquer(m, &self.contexte_diagnostic(), st, seuils))
     }
@@ -173,7 +174,7 @@ impl App {
         });
     }
 
-    fn bandeau_verdict(&self, ui: &mut egui::Ui, d: Option<&Diagnostic>) {
+    pub(super) fn bandeau_verdict(&self, ui: &mut egui::Ui, d: Option<&Diagnostic>) {
         let pa = pal(ui);
         let gris = (pa.bandeaux[0].0, pa.bandeaux[0].1, pa.repere);
         let (titre, detail, (fond, encre, pastille), attente) = match d {
@@ -361,17 +362,7 @@ impl App {
             }
             self.reglages_cadence(ui);
         });
-        ui.horizontal(|ui| {
-            ui.label(doux(ui, "Position"));
-            segmente(
-                ui,
-                &mut self.contexte.orientation,
-                &[
-                    (Orientation::Horizontale, "À plat"),
-                    (Orientation::Verticale, "Sur la tranche"),
-                ],
-            );
-        });
+        self.choix_position(ui);
         ui.horizontal(|ui| {
             ui.label(doux(ui, "Remontage"));
             segmente(
@@ -386,7 +377,37 @@ impl App {
         });
     }
 
+    /// Position de la montre, utile au diagnostic et notée dans la fiche.
+    pub(super) fn choix_position(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(doux(ui, "Position"));
+            segmente(
+                ui,
+                &mut self.contexte.orientation,
+                &[
+                    (Orientation::Horizontale, "À plat"),
+                    (Orientation::Verticale, "Sur la tranche"),
+                ],
+            );
+        });
+    }
+
     fn reglages_cadence(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(doux(ui, textes::P_CALIBRE));
+            let choix = choix_calibre(
+                ui,
+                &self.calibres,
+                &mut self.recherche,
+                self.params.calibre.as_deref(),
+            );
+            if let Some(c) = choix {
+                self.params.choisir_calibre(c);
+                self.edition.choisir_calibre(c);
+                self.reinitialiser_stabilite();
+                self.enregistrer_params();
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             ui.label(doux(ui, textes::P_BPH));
             let txt = self
@@ -402,13 +423,14 @@ impl App {
                         ui.selectable_value(&mut self.params.bph, Some(b), b.to_string());
                     }
                 });
+            ui.end_row();
             ui.label(doux(ui, textes::P_ANGLE));
             let a = self.params.angle_levee;
-            let glisse = ui.add(
-                egui::DragValue::new(&mut self.params.angle_levee)
-                    .range(10.0..=90.0)
-                    .speed(0.5)
-                    .suffix("°"),
+            let glisse = champ_angle(
+                ui,
+                &mut self.params.angle_levee,
+                &self.calibres,
+                self.params.calibre.as_deref(),
             );
             let change = avant != self.params.bph || a != self.params.angle_levee;
             if change {
@@ -642,55 +664,38 @@ impl App {
         });
     }
 
-    fn enregistrer_mesure(&mut self, ui: &mut egui::Ui) {
-        let (Some(montres), Some(m)) = (self.montres(), self.etat.mesure) else {
+    /// Bouton qui range la mesure affichée dans la fiche de la montre choisie.
+    pub(super) fn enregistrer_mesure(&mut self, ui: &mut egui::Ui) {
+        let Some(m) = self.etat.mesure else {
             return;
         };
-        if montres.is_empty() {
+        let Some(montre) = self.montre_choisie() else {
+            ui.label(doux(ui, textes::CHOISIR_MONTRE));
             return;
+        };
+        let ok = m.rate_s_per_day.is_finite() && !self.etat.perime;
+        let texte = format!("Enregistrer dans la fiche « {} »", montre.nom);
+        if ui.add_enabled(ok, bouton_principal(ui, &texte)).clicked() {
+            let s = Session {
+                id: 0,
+                montre_id: montre.id,
+                date: unix_maintenant(),
+                mode: ModeSession::Simple,
+                position: Some(match self.contexte.orientation {
+                    Orientation::Horizontale => "à plat".into(),
+                    Orientation::Verticale => "sur la tranche".into(),
+                }),
+                bph: m.bph,
+                angle_levee: self.params.angle_levee,
+                marche: m.rate_s_per_day,
+                beat_error: m.beat_error_ms,
+                amplitude: m.amplitude_deg,
+                cal_ppm: self.reglages().cal_ppm,
+                notes: String::new(),
+                details: None,
+            };
+            self.ajouter_session(&s, "Mesure enregistrée.");
         }
-        ui.horizontal(|ui| {
-            let nom = self
-                .montre_choisie
-                .and_then(|id| montres.iter().find(|w| w.id == id))
-                .map_or("choisir une montre…".to_string(), |w| w.nom.clone());
-            egui::ComboBox::from_id_salt("montre_mesure")
-                .selected_text(nom)
-                .show_ui(ui, |ui| {
-                    for w in &montres {
-                        ui.selectable_value(&mut self.montre_choisie, Some(w.id), &w.nom);
-                    }
-                });
-            let ok =
-                self.montre_choisie.is_some() && m.rate_s_per_day.is_finite() && !self.etat.perime;
-            if ui
-                .add_enabled(
-                    ok,
-                    bouton_principal(ui, "Enregistrer cette mesure dans la fiche"),
-                )
-                .clicked()
-            {
-                let s = Session {
-                    id: 0,
-                    montre_id: self.montre_choisie.unwrap_or_default(),
-                    date: unix_maintenant(),
-                    mode: ModeSession::Simple,
-                    position: Some(match self.contexte.orientation {
-                        Orientation::Horizontale => "à plat".into(),
-                        Orientation::Verticale => "sur la tranche".into(),
-                    }),
-                    bph: m.bph,
-                    angle_levee: self.params.angle_levee,
-                    marche: m.rate_s_per_day,
-                    beat_error: m.beat_error_ms,
-                    amplitude: m.amplitude_deg,
-                    cal_ppm: self.reglages().cal_ppm,
-                    notes: String::new(),
-                    details: None,
-                };
-                self.ajouter_session(&s, "Mesure enregistrée.");
-            }
-        });
     }
 
     /// Fiches de montres (None si l'historique est indisponible).
@@ -698,6 +703,12 @@ impl App {
         self.historique
             .as_ref()
             .map(|h| h.lister_montres().unwrap_or_default())
+    }
+
+    /// Fiche de la montre à mesurer, si une montre est choisie.
+    pub(super) fn montre_choisie(&self) -> Option<crate::logique::historique::Montre> {
+        let h = self.historique.as_ref()?;
+        h.montre(self.params.montre?).ok().flatten()
     }
 
     /// Ajoute une session à l'historique et affiche le résultat.

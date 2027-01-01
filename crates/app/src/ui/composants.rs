@@ -213,6 +213,21 @@ pub(super) fn carte<R>(ui: &mut egui::Ui, contenu: impl FnOnce(&mut egui::Ui) ->
         .inner
 }
 
+/// Valeurs côte à côte : libellé au-dessus, valeur en grand.
+pub(super) fn valeurs<const N: usize>(ui: &mut egui::Ui, v: [(&str, String); N]) {
+    ui.columns(N, |c| {
+        for (ui, (libelle, valeur)) in c.iter_mut().zip(v) {
+            ui.label(doux(ui, libelle));
+            ui.label(
+                RichText::new(valeur)
+                    .size(22.0)
+                    .strong()
+                    .color(pal(ui).texte),
+            );
+        }
+    });
+}
+
 /// Libellé secondaire (gris).
 pub(super) fn doux(ui: &egui::Ui, t: impl Into<String>) -> RichText {
     RichText::new(t).color(pal(ui).doux)
@@ -231,6 +246,7 @@ pub(super) fn entree_nav(ui: &mut egui::Ui, actif: bool, texte: &str) -> bool {
         .fill(if actif { p.actif } else { Color32::TRANSPARENT })
         .stroke(Stroke::NONE)
         .corner_radius(8)
+        .truncate()
         .min_size(egui::vec2(ui.available_width(), 36.0));
     ui.add(b).clicked()
 }

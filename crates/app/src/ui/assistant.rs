@@ -3,6 +3,7 @@
 
 use super::composants::pal;
 use super::mesure::{barres_signal, fr};
+use super::parametres::{champ_angle, choix_calibre};
 use super::{textes, App, Vue};
 use crate::assistant::{Assistant, Contexte, Etape, CONSEILS_PLACEMENT};
 use crate::moteur::Commande;
@@ -10,7 +11,7 @@ use eframe::egui::{self, RichText};
 use tg_core::bph::PRESET_BPH;
 
 impl App {
-    fn contexte_assistant(&self) -> Contexte {
+    pub(super) fn contexte_assistant(&self) -> Contexte {
         Contexte {
             micro_ouvert: self.etat.en_marche && !self.source_fichier,
             qualite: self.etat.qualite,
@@ -29,9 +30,7 @@ impl App {
         if a.bph_confirme.is_some() {
             self.params.bph = a.bph_confirme;
         }
-        if let Some(c) = &a.calibre {
-            self.params.calibre = Some(c.clone());
-        }
+        self.params.calibre = a.calibre.clone();
         if let Some(l) = a.angle_levee {
             self.params.angle_levee = l;
         }
@@ -128,14 +127,21 @@ impl App {
                 });
             }
             Etape::Calibre => {
-                if let Some((nom, bph, angle)) = self.choix_calibre(ui) {
-                    a.choisir_calibre(&nom, bph, angle);
+                ui.label(textes::P_CALIBRE);
+                match choix_calibre(
+                    ui,
+                    &self.calibres,
+                    &mut self.recherche,
+                    a.calibre.as_deref(),
+                ) {
+                    Some(Some(c)) => a.choisir_calibre(&c.nom, c.bph, c.angle_levee),
+                    Some(None) => a.calibre = None,
+                    None => {}
                 }
-                if let Some(n) = &a.calibre {
-                    ui.label(format!("Choisi : {n}"));
-                }
-                ui.label(textes::A_INCONNU)
-                    .on_hover_text(textes::P_ANGLE_AIDE);
+                ui.label(textes::P_ANGLE);
+                let mut angle = a.angle_levee.unwrap_or(self.params.angle_levee);
+                champ_angle(ui, &mut angle, &self.calibres, a.calibre.as_deref());
+                a.angle_levee = Some(angle);
             }
             Etape::Calibration => {
                 ui.label(Assistant::conseil_calibration(c));

@@ -192,6 +192,28 @@ impl BaseCalibres {
         &self.calibres
     }
 
+    /// Catalogue filtré par `requete` (voir [`Self::rechercher`]) ; entier,
+    /// dans l'ordre du fichier, si elle est vide.
+    pub fn lister(&self, requete: &str) -> Vec<&Calibre> {
+        if requete.trim().is_empty() {
+            return self.calibres.iter().collect();
+        }
+        self.rechercher(requete, usize::MAX)
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect()
+    }
+
+    /// Calibre désigné sans ambiguïté par `nom` : son nom, sinon un alias ou
+    /// fabricant + nom (casse, accents et ponctuation ignorés).
+    pub fn trouver(&self, nom: &str) -> Option<&Calibre> {
+        let cle = normaliser(nom);
+        self.calibres
+            .iter()
+            .find(|c| normaliser(&c.nom) == cle)
+            .or_else(|| self.calibres.iter().find(|c| cles(c).contains(&cle)))
+    }
+
     /// Cherche les calibres correspondant à `requete`, du plus pertinent au
     /// moins pertinent, au plus `max` résultats. Le score (sur 100) vaut 100
     /// pour une égalité exacte (nom, alias ou fabricant + nom), 80 à 90 pour
@@ -532,6 +554,24 @@ mod tests {
         // Tri décroissant
         let tous = base.rechercher("e", 10);
         assert!(tous.windows(2).all(|w| w[0].1 >= w[1].1));
+    }
+
+    #[test]
+    fn catalogue_entier_ou_filtre() {
+        let base = base_test();
+        assert_eq!(base.lister(" ").len(), base.calibres().len());
+        assert_eq!(base.lister("nh35")[0].nom, "NH35");
+        assert!(base.lister("zzzzzzzz").is_empty());
+    }
+
+    #[test]
+    fn calibre_designe() {
+        let base = base_test();
+        let nom = |q| base.trouver(q).map(|c| c.nom.as_str());
+        assert_eq!(nom("eta 2824-2"), Some("ETA 2824-2"));
+        assert_eq!(nom("2824"), Some("ETA 2824-2"));
+        assert_eq!(nom("Seiko NH35"), Some("NH35"));
+        assert_eq!((nom("282"), nom("")), (None, None));
     }
 
     #[test]
