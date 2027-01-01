@@ -72,12 +72,34 @@ pub struct EtatNtp {
     pub salve_en_cours: bool,
     /// Durée écoulée, en s.
     pub duree_s: f64,
+    /// Durée restante prévue, en s ; `None` avant la première réponse de la
+    /// source de temps.
+    pub reste_s: Option<f64>,
     /// Calibration terminée (succès, échec ou arrêt).
     pub termine: bool,
     /// Raison de l'échec, s'il y en a un.
     pub echec: Option<String>,
     /// Résultat à enregistrer, quand la cible est atteinte.
     pub resultat: Option<CalibrationRecord>,
+}
+
+impl EtatNtp {
+    /// Étape en cours : 0 = contact de la source de temps, 1 = première
+    /// estimation, 2 = affinage jusqu'à la cible.
+    pub fn etape(&self) -> usize {
+        match (&self.estimation, self.reste_s) {
+            (Some(_), _) => 2,
+            (None, Some(_)) => 1,
+            (None, None) => 0,
+        }
+    }
+
+    /// Part du temps total prévu déjà écoulée, de 0 à 1.
+    pub fn avancement(&self) -> f32 {
+        self.reste_s.map_or(0.0, |r| {
+            (self.duree_s / (self.duree_s + r).max(1.0)).clamp(0.0, 1.0) as f32
+        })
+    }
 }
 
 enum Reponse {
@@ -344,6 +366,10 @@ impl PiloteNtp {
             }
         }
         self.etat.estimation = self.session.estimate();
+        self.etat.reste_s = self
+            .session
+            .expected_end(maintenant)
+            .map(|fin| (fin - maintenant).max(0.0));
         if self.etat.estimation.is_none() && self.etat.duree_s > self.duree_max_s {
             // la session n'abandonne seule que si elle a une estimation
             self.etat.termine = true;
@@ -397,15 +423,20 @@ impl Drop for PiloteNtp {
     }
 }
 
-/// Texte d'avancement pour l'interface, ex. « 42 % — +3,20 ppm ± 0,51 ».
+/// Durée restante en clair, ex. « encore 35 min environ ».
+pub fn temps_restant(reste_s: f64) -> String {
+    if reste_s < 60.0 {
+        "encore moins d'une minute".into()
+    } else {
+        format!("encore {:.0} min environ", (reste_s / 60.0).ceil())
+    }
+}
+
+/// Estimation en clair, ex. « +3,20 ppm ± 0,51 (+0,276 s/j ± 0,044) ».
 pub fn resume(e: &Estimate) -> String {
     format!(
-        "{:.0} % — {:+.2} ppm ± {:.2} ({:+.3} s/j ± {:.3})",
-        (e.progress * 100.0).clamp(0.0, 100.0),
-        e.ppm,
-        e.uncertainty_ppm,
-        e.s_per_day,
-        e.uncertainty_s_per_day
+        "{:+.2} ppm ± {:.2} ({:+.3} s/j ± {:.3})",
+        e.ppm, e.uncertainty_ppm, e.s_per_day, e.uncertainty_s_per_day
     )
     .replace('.', ",")
 }
@@ -477,7 +508,15 @@ mod tests {
         }]);
         p.cycle_a(t0);
         assert!(p.etat.salve_en_cours);
+        assert_eq!((p.etat().etape(), p.etat().avancement()), (0, 0.0));
         attendre_salve(&mut p, t0);
+        let e = p.etat();
+        assert_eq!(e.etape(), 1);
+        assert!(e.reste_s.unwrap() > 0.0 && e.avancement() < 0.1, "{e:?}");
+        p.cycle_a(t0 + 9.0);
+        assert!(p.etat().avancement() > e.avancement());
+        assert_eq!(temps_restant(59.0), "encore moins d'une minute");
+        assert_eq!(temps_restant(61.0), "encore 2 min environ");
         assert_eq!(p.etat().source, "faux");
         assert!(p.etat().erreur.is_none());
         p.arreter();
@@ -613,6 +652,7 @@ mod tests {
         p.cycle_a(3600.0);
         let e = p.etat();
         assert!(e.termine, "{e:?}");
+        assert_eq!((e.etape(), e.reste_s), (2, Some(0.0)));
         let r = e.resultat.unwrap();
         assert!((r.ppm - 37.0).abs() <= r.uncertainty_ppm.max(0.5), "{r:?}");
         assert_eq!(r.date_unix, 1_700_000_000);

@@ -2,12 +2,13 @@
 //! Vue Calibration : NTP (sans appareil), montre à quartz, calibrations
 //! enregistrées.
 
-use super::composants::pal;
+use super::composants::{doux, pal};
 use super::mesure::{barres_signal, fr};
 use super::{textes, unix_maintenant, App};
 use crate::moteur::{Commande, Mode};
-use crate::ntp::resume;
+use crate::ntp::{resume, temps_restant, EtatNtp};
 use eframe::egui::{self, RichText};
+use std::cmp::Ordering;
 use tg_calib::quartz::QuartzState;
 use tg_calib::CalibMethod;
 
@@ -17,6 +18,23 @@ fn methode(m: CalibMethod) -> &'static str {
         CalibMethod::SystemClock => "horloge système",
         CalibMethod::Quartz => "montre à quartz",
         CalibMethod::Manual => "manuelle",
+    }
+}
+
+/// Barre d'avancement avec le temps restant, puis la liste des étapes.
+fn etapes_ntp(ui: &mut egui::Ui, n: &EtatNtp) {
+    let x = n.avancement();
+    let texte = n.reste_s.map_or(textes::NTP_RESTE_INCONNU.into(), |r| {
+        format!("{:.0} % — {}", x * 100.0, temps_restant(r))
+    });
+    ui.add(egui::ProgressBar::new(x).text(texte));
+    let courante = n.etape();
+    for (i, t) in textes::NTP_ETAPES.iter().enumerate() {
+        match i.cmp(&courante) {
+            Ordering::Less => ui.colored_label(pal(ui).vert, format!("✔ {t}")),
+            Ordering::Equal => ui.label(RichText::new(format!("⏳ {t}")).strong()),
+            Ordering::Greater => ui.label(doux(ui, format!("• {t}"))),
+        };
     }
 }
 
@@ -72,23 +90,16 @@ impl App {
                 ""
             }
         ));
-        match &n.estimation {
-            Some(e) => {
-                ui.add(egui::ProgressBar::new(e.progress as f32).show_percentage());
-                ui.label(RichText::new(resume(e)).strong());
-                ui.label(format!(
-                    "Cible : ± {} s/j ; {} salves NTP retenues.",
-                    fr(self.params.cible_ntp_s_j, 2),
-                    e.ntp_points
-                ));
-            }
-            None if !n.termine => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Première estimation après 3 salves (environ 10 minutes).");
-                });
-            }
-            None => {}
+        if !n.termine {
+            etapes_ntp(ui, &n);
+        }
+        if let Some(e) = &n.estimation {
+            ui.label(RichText::new(resume(e)).strong());
+            ui.label(format!(
+                "Cible : ± {} s/j ; {} salves NTP retenues.",
+                fr(self.params.cible_ntp_s_j, 2),
+                e.ntp_points
+            ));
         }
         if let Some(a) = &n.avertissement {
             ui.colored_label(pal(ui).orange, a);
@@ -209,5 +220,20 @@ impl App {
         self.section_quartz(ui);
         ui.separator();
         self.section_enregistrees(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un caractère absent de la police s'afficherait comme un carré vide.
+    #[test]
+    fn signes_des_etapes_dans_la_police() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            let police = egui::FontId::proportional(14.0);
+            assert!(ctx.fonts(|f| f.has_glyphs(&police, "✔⏳•")));
+        });
     }
 }

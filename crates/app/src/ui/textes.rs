@@ -59,6 +59,12 @@ pub const NTP_TEMPERATURE: &str = "Conseil : le quartz de la carte son dérive a
 pub const NTP_LANCER: &str = "Lancer la calibration NTP";
 pub const NTP_ARRETER: &str = "Arrêter la calibration";
 pub const NTP_SOURCE: &str = "Source de temps :";
+pub const NTP_ETAPES: [&str; 3] = [
+    "Contacter le serveur de temps (quelques secondes)",
+    "Première estimation (après 3 mesures de l'heure)",
+    "Affiner jusqu'à la précision visée",
+];
+pub const NTP_RESTE_INCONNU: &str = "Temps restant connu dès la première réponse du serveur…";
 pub const NTP_REUSSIE: &str =
     "Calibration réussie et enregistrée ; elle sera appliquée automatiquement à ce micro.";
 pub const NTP_MICRO_REQUIS: &str =

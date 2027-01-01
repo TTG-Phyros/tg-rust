@@ -316,6 +316,43 @@ impl NtpCalibration {
                 .is_none_or(|l| mono_now >= l.mono_s + self.cfg.burst_interval_s)
     }
 
+    /// Instant monotone (s) où la session devrait se terminer, prévu à
+    /// l'instant `mono_now` : on simule les salves à venir jusqu'à ce que
+    /// l'incertitude atteigne la cible, sans dépasser la durée maximale.
+    /// `None` avant la première salve.
+    pub fn expected_end(&self, mono_now: f64) -> Option<f64> {
+        let (first, last) = (self.ntp.first()?, self.ntp.last()?);
+        // U est proportionnelle à 1/√Sxx, Sxx = Σ(t − t̄)² sur les salves
+        let (mut n, mut mean, mut sxx) = (0usize, 0.0, 0.0);
+        let mut add = |t: f64| {
+            n += 1;
+            let d = t - mean;
+            mean += d / n as f64;
+            sxx += d * (t - mean);
+            (n, sxx)
+        };
+        let (mut count, mut sum) = (0, 0.0);
+        for s in &self.ntp {
+            (count, sum) = add(s.mono_s);
+        }
+        let target_ppm = s_per_day_to_ppm(self.cfg.target_s_per_day);
+        let needed = match self.estimate() {
+            Some(e) => sum * (e.uncertainty_ppm / target_ppm).powi(2),
+            None => (2e6 * Self::ntp_sigma(last.delay_s) / target_ppm).powi(2),
+        };
+        let start = self
+            .audio_t
+            .first()
+            .map_or(first.mono_s, |a| a.min(first.mono_s));
+        let limit = start + self.cfg.max_duration_s;
+        let mut t = last.mono_s;
+        while (count < MIN_BURSTS || sum < needed) && t < limit {
+            t = (t + self.cfg.burst_interval_s).max(mono_now);
+            (count, sum) = add(t);
+        }
+        Some(t.min(limit))
+    }
+
     /// État courant, même quand il n'y a pas encore d'estimation.
     pub fn state(&self) -> SessionState {
         match self.estimate() {
@@ -470,6 +507,32 @@ mod tests {
         assert!(!cal.needs_burst(3601.0));
         assert!(cal.needs_burst(3900.0));
         assert_eq!(cal.config().burst_size, 8);
+    }
+
+    #[test]
+    fn fin_prevue_des_la_premiere_salve() {
+        let cfg = NtpCalibConfig::default;
+        assert_eq!(NtpCalibration::new(cfg()).expected_end(0.0), None);
+        // fin réelle : première salve après laquelle la session a convergé
+        let fin = (0..=7200)
+            .step_by(300)
+            .find(|&d| session(cfg(), 5.0, d).state() == SessionState::Converged)
+            .unwrap() as f64;
+        for duree in [0, 10, 300, 600, 900, 1500] {
+            let prevue = session(cfg(), 5.0, duree)
+                .expected_end(duree as f64)
+                .unwrap();
+            assert!((prevue - fin).abs() <= 300.0, "{duree} : {prevue} / {fin}");
+        }
+        // salves en retard (réseau coupé) : la fin n'est jamais dans le passé
+        let cal = session(cfg(), 5.0, 600);
+        assert!(cal.expected_end(5000.0) >= Some(5000.0));
+        // cible hors d'atteinte : bornée par la durée maximale
+        let cfg = NtpCalibConfig {
+            target_s_per_day: 1e-6,
+            ..cfg()
+        };
+        assert_eq!(session(cfg, 5.0, 900).expected_end(900.0), Some(7200.0));
     }
 
     #[test]

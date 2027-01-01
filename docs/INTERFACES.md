@@ -108,6 +108,7 @@ impl NtpCalibration {
     pub fn on_integrity_problem(&mut self, what: &str); // perte d'échantillons → Invalid
     pub fn estimate(&self) -> Option<Estimate>;
     pub fn needs_burst(&self, mono_now: f64) -> bool;
+    pub fn expected_end(&self, mono_now: f64) -> Option<f64>; // fin prévue (base monotone), None avant la 1re salve
 }
 
 pub enum CalibMethod { Ntp, SystemClock, Quartz, Manual }

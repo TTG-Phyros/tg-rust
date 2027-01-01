@@ -141,8 +141,9 @@ aucun appareil**.
    échantillons fournis par la carte son et les compare, par salves
    espacées d'environ 5 minutes, à l'heure exacte donnée par des serveurs
    de temps (`pool.ntp.org` par défaut ; modifiable dans les Paramètres).
-3. La progression, l'erreur estimée (en ppm et en s/j) et son incertitude
-   à 95 % s'affichent en continu. La calibration s'arrête d'elle-même
+3. Une barre indique l'étape en cours et le temps restant prévu ; l'erreur
+   estimée (en ppm et en s/j) et son incertitude à 95 % s'affichent après
+   trois salves. La calibration s'arrête d'elle-même
    quand l'incertitude passe sous la cible (0,3 s/j par défaut), en
    général en 45 à 60 minutes. Si le micro n'a pas de calibration
    valable (absente ou plus vieille que l'âge maximal), la mesure
