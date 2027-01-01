@@ -51,6 +51,7 @@ pub const NON_CALIBRE: &str = "La carte son de ce micro n'est pas calibrée : la
 pub const CALIBRATION_ANCIENNE: &str = "La calibration de ce micro date de";
 pub const CALIBRER: &str = "Calibrer";
 pub const CALIBRE_AVEC: &str = "Carte son calibrée";
+pub const AUCUN_INCIDENT: &str = "Aucune perte de son";
 
 pub const NTP_TITRE: &str = "Calibration par Internet (NTP) — aucun appareil nécessaire";
 pub const NTP_EXPLICATION: &str = "Le nombre d'échantillons reçus de la carte son est comparé, pendant une heure environ, à l'heure exacte donnée par des serveurs de temps. Si le micro n'est pas calibré, ou l'est depuis trop longtemps, la mesure commence en silence dès son ouverture : si vous avez déjà mesuré des montres un moment, elle est en partie faite. La carte son doit rester ouverte et l'ordinateur allumé ; vous pouvez continuer à l'utiliser normalement.";
