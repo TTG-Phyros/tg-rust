@@ -14,7 +14,7 @@ mod textes;
 use crate::assistant::Assistant;
 use crate::logique::calibres::BaseCalibres;
 use crate::logique::diagnostic::{Seuils, Stabilite};
-use crate::logique::historique::Historique;
+use crate::logique::historique::{Historique, Montre, Session};
 use crate::logique::positions::Sequence;
 use crate::moteur::{Commande, Etat, Mode, Moteur, Source};
 use crate::ntp::ParametresNtp;
@@ -88,6 +88,8 @@ pub struct App {
     /// Montre dans la fiche de laquelle le test multi-positions a été enregistré.
     positions_montre: Option<i64>,
     nouvelle_montre: (String, String),
+    /// Mesure montrée dans la fenêtre « Image à partager ».
+    image: Option<(Montre, Session)>,
     reglages_envoyes: Option<tg_core::results::Settings>,
     /// Micro et fréquence pour lesquels la calibration en veille a été demandée.
     veille_ntp: Option<(String, u32)>,
@@ -178,6 +180,7 @@ impl App {
             montre_choisie: None,
             positions_montre: None,
             nouvelle_montre: (String::new(), String::new()),
+            image: None,
             reglages_envoyes: None,
             veille_ntp: None,
             ntp_enregistre: None,
@@ -346,7 +349,10 @@ impl App {
                             self.changer_theme(ui.ctx(), theme);
                         }
                         ui.add_space(4.0);
-                        self.carte_source(ui);
+                        let ppm = self.calibration_active().map(|r| r.ppm);
+                        if carte_source(ui, &self.etat, ppm) {
+                            self.vue = Vue::Calibration;
+                        }
                     });
                 ui.horizontal(|ui| {
                     if let Some(t) = &self.logo {
@@ -381,69 +387,6 @@ impl App {
         if let Err(e) = self.params.enregistrer(&self.chemins.parametres) {
             self.message = Some((e.to_string(), true));
         }
-    }
-
-    /// Carte du bas de la barre latérale : source, signal, calibration.
-    fn carte_source(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::new()
-            .fill(composants::pal(ui).fond)
-            .stroke(egui::Stroke::new(1.0_f32, composants::pal(ui).bordure))
-            .corner_radius(10)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 4.0;
-                let src = self
-                    .etat
-                    .source
-                    .clone()
-                    .unwrap_or_else(|| "aucune source".into());
-                ui.horizontal(|ui| {
-                    // réserve la place des barres de signal (44 px) avant de tronquer le nom
-                    let reste = ui.available_width() - 44.0 - ui.spacing().item_spacing.x;
-                    ui.scope(|ui| {
-                        ui.set_max_width(reste.max(0.0));
-                        ui.add(egui::Label::new(egui::RichText::new(src).strong()).truncate());
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        mesure::barres_signal(ui, self.etat.signal);
-                    });
-                });
-                let mut ligne = format!("{} Hz", self.etat.frequence);
-                if let Some(n) = &self.etat.niveau {
-                    ligne += &format!(" · crête {:.0} dBFS", n.peak_dbfs);
-                }
-                ui.label(composants::doux(ui, ligne).small());
-                ui.label(composants::doux(ui, textes::qualite(self.etat.qualite)).small());
-                match self.calibration_active() {
-                    Some(r) => {
-                        ui.label(
-                            composants::doux(
-                                ui,
-                                format!("{} : {:+.2} ppm", textes::CALIBRE_AVEC, r.ppm)
-                                    .replace('.', ","),
-                            )
-                            .small(),
-                        );
-                    }
-                    None => {
-                        let lien = egui::RichText::new("Carte son non calibrée ›")
-                            .small()
-                            .strong()
-                            .color(composants::pal(ui).orange);
-                        if ui.link(lien).clicked() {
-                            self.vue = Vue::Calibration;
-                        }
-                    }
-                }
-                if let Some(i) = self.etat.incidents.last() {
-                    ui.label(
-                        egui::RichText::new(i)
-                            .small()
-                            .color(composants::pal(ui).orange),
-                    );
-                }
-            });
     }
 
     fn bandeau_message(&mut self, ui: &mut egui::Ui) {
@@ -502,6 +445,66 @@ impl eframe::App for App {
         });
         self.fenetre_assistant(ctx);
     }
+}
+
+/// Carte du bas de la barre latérale : source, signal, calibration, incident.
+/// Toujours cinq lignes, tronquées si besoin (texte entier au survol), pour que
+/// sa taille ne change pas. Renvoie vrai si « non calibrée » est cliqué.
+fn carte_source(ui: &mut egui::Ui, etat: &Etat, calibration_ppm: Option<f64>) -> bool {
+    let p = composants::pal(ui);
+    egui::Frame::new()
+        .fill(p.fond)
+        .stroke(egui::Stroke::new(1.0_f32, p.bordure))
+        .corner_radius(10)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let src = etat.source.as_deref().unwrap_or("aucune source");
+            ui.horizontal(|ui| {
+                // réserve la place des barres de signal (44 px) avant de tronquer le nom
+                let reste = ui.available_width() - 44.0 - ui.spacing().item_spacing.x;
+                ui.scope(|ui| {
+                    ui.set_max_width(reste.max(0.0));
+                    ui.add(egui::Label::new(egui::RichText::new(src).strong()).truncate());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    mesure::barres_signal(ui, etat.signal);
+                });
+            });
+            let ligne = |ui: &mut egui::Ui, t: egui::RichText| {
+                ui.add(egui::Label::new(t.small()).truncate());
+            };
+            let mut niveau = format!("{} Hz", etat.frequence);
+            if let Some(n) = &etat.niveau {
+                niveau += &format!(" · crête {:.0} dBFS", n.peak_dbfs);
+            }
+            ligne(ui, composants::doux(ui, niveau));
+            ligne(ui, composants::doux(ui, textes::qualite(etat.qualite)));
+            let mut calibrer = false;
+            match calibration_ppm {
+                Some(ppm) => {
+                    let t = format!("{} : {ppm:+.2} ppm", textes::CALIBRE_AVEC).replace('.', ",");
+                    ligne(ui, composants::doux(ui, t));
+                }
+                None => {
+                    let lien = egui::RichText::new("Carte son non calibrée ›")
+                        .small()
+                        .strong()
+                        .color(p.orange);
+                    calibrer = ui.link(lien).clicked();
+                }
+            }
+            ligne(
+                ui,
+                match etat.incidents.last() {
+                    Some(i) => egui::RichText::new(i).color(p.orange),
+                    None => composants::doux(ui, textes::AUCUN_INCIDENT),
+                },
+            );
+            calibrer
+        })
+        .inner
 }
 
 /// Renomme un fichier illisible en `.bak` pour qu'une sauvegarde ne
@@ -586,6 +589,39 @@ mod tests {
     fn logo_lisible() {
         let i = logo().expect("assets/logo.png doit être un PNG valide");
         assert_eq!((i.width, i.height), (256, 256));
+    }
+
+    /// La carte source garde la même taille quels que soient ses textes, et
+    /// tient dans la barre latérale.
+    #[test]
+    fn carte_source_de_taille_fixe() {
+        let taille = |etat: &Etat, ppm: Option<f64>| {
+            let ctx = egui::Context::default();
+            composants::appliquer_theme(&ctx, Theme::Sombre);
+            let mut t = egui::Vec2::ZERO;
+            let _ = ctx.run(Default::default(), |ctx| {
+                let panneau = egui::SidePanel::left("test").exact_width(186.0);
+                panneau.frame(egui::Frame::new()).show(ctx, |ui| {
+                    t = ui
+                        .scope(|ui| carte_source(ui, etat, ppm))
+                        .response
+                        .rect
+                        .size();
+                });
+            });
+            t
+        };
+        let vide = taille(&Etat::default(), None);
+        assert!(vide.x <= 186.0, "{vide:?}");
+        let charge = Etat {
+            source: Some("Microphone (USB Audio Device) au nom très long".into()),
+            frequence: 192_000,
+            qualite: Some(tg_audio::SignalQuality::TooWeak),
+            incidents: vec!["Perte d'environ 58 ms de son (l'ordinateur était occupé).".into()],
+            ..Default::default()
+        };
+        assert_eq!(taille(&charge, None), vide);
+        assert_eq!(taille(&charge, Some(-123.45)), vide);
     }
 
     #[test]

@@ -33,6 +33,19 @@ use tg_core::stream::mix_to_mono;
 /// Fréquence préférée, en Hz (`PA_SAMPLE_RATE` de tg).
 pub const PREFERRED_SAMPLE_RATE: u32 = 44100;
 
+/// Taille de tampon demandée à cpal pour une fréquence en Hz. Par défaut,
+/// WASAPI ne garde que quelques dizaines de ms : un ordinateur occupé perd du
+/// son. Une seconde absorbe ces blocages sans changer la latence (les blocs
+/// arrivent toujours toutes les 10 ms). Ailleurs, la taille fixe allongerait
+/// les blocs eux-mêmes : on garde le défaut.
+fn buffer_size(sample_rate: u32) -> cpal::BufferSize {
+    if cfg!(windows) {
+        cpal::BufferSize::Fixed(sample_rate)
+    } else {
+        cpal::BufferSize::Default
+    }
+}
+
 /// Paramètres de démarrage de la capture.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CaptureConfig {
@@ -238,7 +251,7 @@ impl Capture {
         let config = cpal::StreamConfig {
             channels: cand.channels,
             sample_rate: cpal::SampleRate(sample_rate),
-            buffer_size: cpal::BufferSize::Default,
+            buffer_size: buffer_size(sample_rate),
         };
 
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -557,6 +570,22 @@ mod tests {
             .windows(2)
             .all(|w| w[0].frames_total <= w[1].frames_total));
         assert!(cap.drain().samples.len() < data.samples.len());
+
+        // action : callback bloqué 300 ms sur le verrou (ordinateur occupé)
+        let g = lock(&cap.shared);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(g);
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let data = cap.drain();
+        // assertion : le tampon de WASAPI a tout gardé
+        let recu_s = data.samples.len() as f64 / attendu;
+        eprintln!(
+            "après blocage : {recu_s:.3} s, événements {:?}",
+            data.events
+        );
+        if cfg!(windows) {
+            assert!(data.events.is_empty() && recu_s > 0.95, "{recu_s}");
+        }
     }
 
     #[test]

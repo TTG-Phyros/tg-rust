@@ -327,7 +327,7 @@ fn moyenne(valeurs: impl IntoIterator<Item = f64>) -> Option<f64> {
         .into_iter()
         .filter(|v| v.is_finite())
         .fold((0.0, 0usize), |(s, n), v| (s + v, n + 1));
-    (n > 0).then(|| s / n as f64)
+    (n > 0).then_some(s / n as f64)
 }
 
 impl Resultats {

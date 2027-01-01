@@ -34,7 +34,7 @@
   - Assistant de première utilisation.
   - Calibrations NTP et quartz.
   - Test en six positions.
-  - Fiches de montres (SQLite), exports CSV et PDF.
+  - Fiches de montres (SQLite), exports CSV, PDF et image.
   - Enregistrement et relecture WAV.
   - Paramètres.
 - **Base de calibres** : 24 calibres (Seiko, ETA, Sellita, Miyota), chacun

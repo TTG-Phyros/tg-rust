@@ -111,7 +111,7 @@ impl Bande {
                     return None;
                 }
                 let ligne = (ev / self.balayage).floor() as usize;
-                (ligne < lignes).then(|| Point {
+                (ligne < lignes).then_some(Point {
                     x: (ev % l) / l,
                     ligne,
                 })

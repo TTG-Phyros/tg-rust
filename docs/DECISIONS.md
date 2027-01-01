@@ -159,3 +159,17 @@ sur la machine Windows de la CI, sans carte son). libtest donnant un thread
 L'application n'est pas exposée : elle n'appelle cpal que depuis le thread
 de l'interface et celui du moteur, qui vivent aussi longtemps qu'elle. Un
 futur appel à cpal depuis un thread de courte durée devra en tenir compte.
+
+## D-19 : tampon d'une seconde sous Windows
+
+Avec le tampon par défaut de cpal, un blocage de 300 ms du callback faisait
+perdre environ 280 ms de son (mesuré sur un micro USB) et interrompait la
+calibration NTP. Sous Windows, la capture demande un tampon d'une seconde :
+le même blocage ne perd plus rien, et les blocs arrivent toujours toutes
+les 10 ms. Sous Linux et macOS, cpal allongerait les blocs eux-mêmes : le
+défaut est gardé.
+
+Le son en attente arrive alors en retard mais complet. Le détecteur de
+trous se fie donc à l'horodatage de capture quand il est valable, et à
+l'horloge monotone sinon. Une vraie perte interrompt toujours la
+calibration ; la session garde en plus son propre contrôle (D-14).

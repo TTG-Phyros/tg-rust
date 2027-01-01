@@ -23,6 +23,7 @@ eframe = "0.31"
 egui_plot = "0.31"
 rusqlite = { version = "0.32", features = ["bundled"] }
 dirs = "5"
+winresource = "0.1"
 
 [profile.release]
 opt-level = 3
